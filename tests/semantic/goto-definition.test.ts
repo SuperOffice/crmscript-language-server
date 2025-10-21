@@ -191,8 +191,8 @@ void resize(Integer width, Integer height) {
 }
 `.trim();
 
-      // Reference to "width" on line 1
-      const definition = resolveDefinition(code, 1, 15);
+      // Reference to "width" on line 1 (starts at char 17)
+      const definition = resolveDefinition(code, 1, 17);
 
       // Should resolve to parameter declaration on line 0
       expect(definition).not.toBeNull();
@@ -400,15 +400,17 @@ Integer result = validVar;
       const errorCases: ErrorCase[] = [
         // Cases that should return null
         [`Integer x = 42;`, 0, 100], // Out of bounds
-        [`void f() {}`, 0, 5], // Keyword
+        [`void f() {}`, 0, 0], // Keyword "void"
         [`Integer x = 123;`, 0, 12], // Literal
       ];
 
       let correctNulls = 0;
       const totalNulls = errorCases.length;
 
-      errorCases.forEach(([code, line, char]) => {
+      errorCases.forEach(([code, line, char], index) => {
         const definition = resolveDefinition(code, line, char);
+        // eslint-disable-next-line no-console
+        console.log(`Case ${index}: [${code.slice(0, 20)}...] line=${line} char=${char} => ${definition === null ? 'null' : 'DEFINITION'}`);
         if (definition === null) {
           correctNulls++;
         }

@@ -64,7 +64,19 @@ export function findDefinition(
       return null;
     }
 
-    // 5. Resolve symbol
+    // Skip literals - they don't have definitions
+    if (isLiteral(tokenAtPosition.tokenType.name)) {
+      return null;
+    }
+
+    // 5. Find the scope at cursor position and set it as current
+    const cursorOffset = positionToOffset(position, code);
+    const scopeId = symbolTable.findScopeByOffset(cursorOffset);
+    if (scopeId !== undefined) {
+      symbolTable.setCurrentScopeById(scopeId);
+    }
+
+    // 6. Resolve symbol from the current scope
     const symbolName = tokenAtPosition.image;
     const symbol = resolveSymbol(symbolTable, symbolName);
     
@@ -72,7 +84,7 @@ export function findDefinition(
       return null;
     }
 
-    // 6. Create DefinitionLink
+    // 7. Create DefinitionLink
     const targetUri = document.uri;
     const targetRange = symbol.range;
     const targetSelectionRange = symbol.selectionRange || symbol.range;
@@ -187,4 +199,19 @@ function isKeyword(tokenTypeName: string): boolean {
   ]);
 
   return keywords.has(tokenTypeName);
+}
+
+/**
+ * Check if a token type name represents a literal value
+ */
+function isLiteral(tokenTypeName: string): boolean {
+  const literals = new Set([
+    'NumberLiteral',
+    'FloatLiteral', 
+    'StringLiteral',
+    'True',
+    'False',
+  ]);
+  
+  return literals.has(tokenTypeName);
 }

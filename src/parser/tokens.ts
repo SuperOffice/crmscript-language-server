@@ -1,5 +1,9 @@
 import { createToken, Lexer } from 'chevrotain';
 
+// Comments (must come before operators to avoid conflict with //)
+export const BlockComment = createToken({ name: 'BlockComment', pattern: /\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\//, line_breaks: true });
+export const LineComment = createToken({ name: 'LineComment', pattern: /\/\/[^\n\r]*/, line_breaks: false });
+
 // Basic tokens derived from grammar definitions.
 export const WhiteSpace = createToken({ name: 'WhiteSpace', pattern: /[ \t\r\n]+/, group: Lexer.SKIPPED });
 export const Include = createToken({ name: 'Include', pattern: /include\b/ });
@@ -14,6 +18,12 @@ export const Return = createToken({ name: 'Return', pattern: /return\b/ });
 export const True = createToken({ name: 'True', pattern: /true\b/ });
 export const False = createToken({ name: 'False', pattern: /false\b/ });
 export const Hash = createToken({ name: 'Hash', pattern: /#/ });
+export const Break = createToken({ name: 'Break', pattern: /break\b/ });
+export const Continue = createToken({ name: 'Continue', pattern: /continue\b/ });
+
+// Logical operators
+export const LogicalAnd = createToken({ name: 'LogicalAnd', pattern: /&&/ });
+export const LogicalOr = createToken({ name: 'LogicalOr', pattern: /\|\|/ });
 
 // Operators
 export const PlusAssign = createToken({ name: 'PlusAssign', pattern: /\+=/ });
@@ -54,13 +64,17 @@ export const Identifier = createToken({ name: 'Identifier', pattern: /[A-Za-z_][
 // Order matters: longer patterns first, whitespace skipped
 export const allTokens = [
   WhiteSpace,
+  // comments must come before operators (before Div)
+  BlockComment,
+  LineComment,
   // keywords
-  Include, Struct, In, Foreach, For, While, If, Else, Return, True, False, Hash,
+  Include, Struct, In, Foreach, For, While, If, Else, Return, Break, Continue, True, False, Hash,
   // postfix operators must appear before plus/minus
   Increment, Decrement,
-  // compound operators
+  // compound operators and logical operators
   PlusAssign, MinusAssign, MultAssign, DivAssign,
   EqEq, NotEq, Gte, Lte,
+  LogicalAnd, LogicalOr,
   Plus, Minus, Mult, Div, Mod,
   Gt, Lt,
   Not,

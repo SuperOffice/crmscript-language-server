@@ -14,18 +14,16 @@
 import { CompletionList } from 'vscode-languageserver';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { Position } from 'vscode-languageserver';
+import { findCompletions } from '../../src/lsp/handlers/completion.js';
 
 /**
  * Get completions and extract labels
  */
 function getCompletionLabels(code: string, line: number, character: number): string[] {
-  // TODO: Call actual completion handler
   const document = TextDocument.create('file:///test.crmscript', 'crmscript', 1, code);
   const position = Position.create(line, character);
-  
-  // Placeholder
-  const completions: CompletionList = { isIncomplete: false, items: [] };
-  
+
+  const completions: CompletionList = findCompletions(document, position, undefined);
   return completions.items.map(item => item.label);
 }
 

@@ -13,17 +13,17 @@
 import { CompletionList, CompletionItem } from 'vscode-languageserver';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { Position } from 'vscode-languageserver';
+import { findCompletions } from '../../src/lsp/handlers/completion.js';
 
 /**
  * Get completions with sortText
  */
 function getCompletions(code: string, line: number, character: number): CompletionItem[] {
-  // TODO: Call actual completion handler
   const document = TextDocument.create('file:///test.crmscript', 'crmscript', 1, code);
   const position = Position.create(line, character);
   
-  // Placeholder
-  const completions: CompletionList = { isIncomplete: false, items: [] };
+  // Call the actual completion handler
+  const completions: CompletionList = findCompletions(document, position, undefined);
   
   return completions.items;
 }

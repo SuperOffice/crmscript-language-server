@@ -37,7 +37,7 @@ export interface Parameter {
  * @returns Function signature information or null if extraction fails
  */
 export function extractFunctionSignature(node: CstNode): FunctionSignature | null {
-  if (!node || node.name !== 'functionDeclaration') {
+  if (!node || (node.name !== 'functionDeclaration' && node.name !== 'functionDefinition')) {
     return null;
   }
 

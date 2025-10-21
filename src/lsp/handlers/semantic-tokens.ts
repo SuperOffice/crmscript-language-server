@@ -54,10 +54,15 @@ export function getSemanticTokens(document: TextDocument): SemanticTokens {
     // 3. Build symbol table for symbol classification
     const symbolTable = buildSymbolTable(cst as unknown as AnyCstNode, code);
     
+    // Set scope to global for symbol resolution
+    symbolTable.setCurrentScopeById(0);
+    
     // 4. Classify each token
     const tokens: TokenInfo[] = [];
-    for (const token of lexResult.tokens) {
-      const classification = classifyToken(token, symbolTable, code);
+    const allTokens = lexResult.tokens;
+    for (let i = 0; i < allTokens.length; i++) {
+      const token = allTokens[i];
+      const classification = classifyToken(token, symbolTable, code, allTokens, i);
       if (classification) {
         tokens.push(classification);
       }
@@ -77,13 +82,17 @@ export function getSemanticTokens(document: TextDocument): SemanticTokens {
  * @param token - The token to classify
  * @param symbolTable - The symbol table for symbol resolution
  * @param sourceCode - The full source code
+ * @param allTokens - All tokens in the document (for context)
+ * @param currentIndex - Current token index in allTokens array
  * @returns TokenInfo with classification, or null to skip token
  */
 function classifyToken(
   token: IToken,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   symbolTable: any,
-  _sourceCode: string
+  _sourceCode: string,
+  allTokens: IToken[],
+  currentIndex: number
 ): TokenInfo | null {
   const tokenTypeName = token.tokenType.name;
   
@@ -100,6 +109,10 @@ function classifyToken(
   if (isKeyword(tokenTypeName)) {
     semanticType = SemanticTokenType.Keyword;
   }
+  // Type identifiers (Integer, String, Bool, etc. are identifiers, not keywords in lexer)
+  else if (tokenTypeName === 'Identifier' && isTypeKeyword(token.image)) {
+    semanticType = SemanticTokenType.Keyword;
+  }
   // Numbers
   else if (tokenTypeName === 'NumberLiteral' || tokenTypeName === 'IntegerLiteral' || tokenTypeName === 'FloatLiteral') {
     semanticType = SemanticTokenType.Number;
@@ -113,15 +126,23 @@ function classifyToken(
     semanticType = SemanticTokenType.Operator;
   }
   // Comments
-  else if (tokenTypeName === 'Comment' || tokenTypeName === 'LineComment' || tokenTypeName === 'BlockComment') {
+  else if (tokenTypeName === 'BlockComment' || tokenTypeName === 'LineComment') {
     semanticType = SemanticTokenType.Comment;
   }
-  // Identifiers - need symbol resolution
+  // Identifiers - need symbol resolution or member access detection
   else if (tokenTypeName === 'Identifier') {
-    const result = classifyIdentifier(token, symbolTable);
-    if (!result) return null;
-    semanticType = result.type;
-    modifiers = result.modifiers;
+    // Check if this is a member access (identifier after a Dot token)
+    const prevToken = currentIndex > 0 ? allTokens[currentIndex - 1] : null;
+    if (prevToken && prevToken.tokenType.name === 'Dot') {
+      // This is a property access (member access)
+      semanticType = SemanticTokenType.Property;
+    } else {
+      // Regular identifier - use symbol resolution
+      const result = classifyIdentifier(token, symbolTable);
+      if (!result) return null;
+      semanticType = result.type;
+      modifiers = result.modifiers;
+    }
   }
   // Unknown token type - skip
   else {
@@ -156,11 +177,36 @@ function classifyIdentifier(
 ): { type: SemanticTokenType; modifiers: number } | null {
   const symbolName = token.image;
   
-  // Try to resolve symbol in symbol table
-  const symbol = symbolTable.resolve(symbolName);
+  // Try to resolve symbol in all scopes (brute force since we don't track scope per token)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let symbol: any = undefined;
+  const originalScopeId = symbolTable.getCurrentScopeId();
+  
+  try {
+    // First try global scope
+    symbolTable.setCurrentScopeById(0);
+    symbol = symbolTable.resolve(symbolName);
+    
+    // If not found, try all scopes
+    if (!symbol) {
+      for (let scopeId = 0; scopeId < 100; scopeId++) {
+        const scope = symbolTable.getScopeById(scopeId);
+        if (!scope) break;
+        
+        if (scope.symbols.has(symbolName)) {
+          symbol = scope.symbols.get(symbolName);
+          break;
+        }
+      }
+    }
+  } finally {
+    // Restore original scope
+    symbolTable.setCurrentScopeById(originalScopeId);
+  }
+  
   if (!symbol) {
-    // Symbol not found - default to variable
-    return { type: SemanticTokenType.Variable, modifiers: 0 };
+    // Symbol not found - could be API method or unresolved, return null to skip
+    return null;
   }
   
   // Determine semantic type based on symbol kind
@@ -262,6 +308,36 @@ function isKeyword(tokenTypeName: string): boolean {
 }
 
 /**
+ * Checks if an identifier image is a type keyword.
+ * 
+ * Type keywords in CRMScript are lexed as identifiers but should be 
+ * highlighted as keywords. Includes: Integer, String, Bool, Float, etc.
+ * 
+ * @param image - The identifier text
+ * @returns True if identifier is a type keyword
+ */
+function isTypeKeyword(image: string): boolean {
+  const typeKeywords = new Set([
+    'Integer',
+    'String',
+    'Bool',
+    'Float',
+    'Void',
+    'DateTime',
+    'Date',
+    'Time',
+    'Byte',
+    'SearchEngine',
+    'Map',
+    'Vector',
+    'EventData',
+    'Null',
+  ]);
+  
+  return typeKeywords.has(image);
+}
+
+/**
  * Checks if a token type name is an operator.
  * 
  * Operators include:
@@ -299,6 +375,8 @@ function isOperator(tokenTypeName: string): boolean {
     'Lt',
     'Lte',
     // Logical
+    'LogicalAnd',
+    'LogicalOr',
     'And',
     'Or',
     'Not',

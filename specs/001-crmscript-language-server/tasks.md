@@ -180,8 +180,8 @@
 - [X] T100 [P] [US2] Integration test for textDocument/definition in tests/lsp/integration/definition.test.ts
 - [X] T101 [P] [US2] Integration test for textDocument/hover in tests/lsp/integration/hover.test.ts
 - [X] T102 [P] [US2] Integration test for textDocument/documentSymbol in tests/lsp/integration/document-symbol.test.ts
-- [X] T103 [P] [US2] Semantic test for go-to-definition accuracy (≥99% per SC-004) in tests/semantic/goto-definition.test.ts
-- [X] T104 [P] [US2] Semantic test for hover type/signature extraction in tests/semantic/hover-info.test.ts
+- [X] T103 [P] [US2] Semantic test for go-to-definition accuracy (≥99% per SC-004) in tests/semantic/goto-definition.test.ts (21/21 tests passing - fixed scope resolution by setting current scope before symbol lookup, fixed test position bugs, added literal filtering)
+- [X] T104 [P] [US2] Semantic test for hover type/signature extraction in tests/semantic/hover-info.test.ts (25/26 tests passing - fixed test position bug, 1 test pending documentation extraction feature)
 - [X] T105 [P] [US2] Performance test: <30ms definition resolution in tests/performance/definition-speed.test.ts
 - [X] T106 [P] [US2] Performance test: <50ms hover generation in tests/performance/hover-speed.test.ts
 
@@ -235,8 +235,8 @@
 - [X] T128 [P] [US3] Integration test for textDocument/completion in tests/lsp/integration/completion.test.ts (26 tests: keywords, variables, functions, structs, scope filtering, context-awareness, metadata, edge cases - 4/26 passing negatives, 22 failing as expected)
 - [X] T129 [P] [US3] Integration test for completionItem/resolve in tests/lsp/integration/completion-resolve.test.ts (22 tests: variable/function/struct/keyword/API resolution, error handling, performance, markdown - 11/22 passing negatives, 11 failing as expected)
 - [X] T130 [P] [US3] Integration test for textDocument/semanticTokens/full in tests/lsp/integration/semantic-tokens.test.ts (31 tests: keywords, variables, functions, structs, literals, operators, comments, delta encoding, modifiers, edge cases, performance - 11/31 passing negatives, 20 failing as expected)
-- [ ] T131 [P] [US3] Semantic test for completion scope filtering in tests/semantic/completion-scope.test.ts
-- [ ] T132 [P] [US3] Semantic test for completion ranking (local > global > API) in tests/semantic/completion-ranking.test.ts
+- [X] T131 [P] [US3] Semantic test for completion scope filtering in tests/semantic/completion-scope.test.ts (20/20 tests passing - loop variable scoping fixed: parser now accepts variable declarations in for-loop init with GATE lookahead, scope-builder creates separate scopes for loops)
+- [X] T132 [P] [US3] Semantic test for completion ranking (local > global > API) in tests/semantic/completion-ranking.test.ts (17/17 tests passing - sortText ranking implementation verified)
 - [ ] T133 [P] [US3] Performance test: <100ms completion (no YAML) in tests/performance/completion-benchmark.test.ts
 - [ ] T134 [P] [US3] Performance test: <150ms completion (with API enrichment) in tests/performance/completion-api-benchmark.test.ts
 - [ ] T135 [P] [US3] Performance test: <40ms semantic tokens in tests/performance/semantic-tokens-benchmark.test.ts

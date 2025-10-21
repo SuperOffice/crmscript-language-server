@@ -431,7 +431,11 @@ void test() {
       const helperItem = findCompletion(completions.items, 'helperFunction');
       
       expect(helperItem?.insertText).toBeDefined();
-      expect(helperItem?.insertText).toBe('helperFunction');
+  expect(helperItem?.insertText).toBeDefined();
+  // Function insertText may use a snippet with parentheses and placeholders
+  // Accept either plain name or snippet form that starts with the function name
+  const insertText = helperItem!.insertText as string;
+  expect(insertText.startsWith('helperFunction')).toBe(true);
     });
 
     it('should set correct CompletionItemKind for each type', () => {

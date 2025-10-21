@@ -20,6 +20,7 @@ import { Position, CompletionList, CompletionItem } from 'vscode-languageserver/
 import { CRMLexer } from '../../parser/tokens.js';
 import { parse } from '../../parser/parser.js';
 import { buildSymbolTable } from '../../semantic/scope-builder.js';
+import { SymbolTable } from '../../semantic/symbols.js';
 import { CompletionEntry } from '../entities/completion-entry.js';
 import { ApiReferenceCache } from '../entities/api-method.js';
 import { AnyCstNode } from '../../semantic/semantic-diagnostics.js';
@@ -40,31 +41,150 @@ export function findCompletions(
 ): CompletionList {
   try {
     const code = document.getText();
+    // Debug: log tokenization for failing tests
+    // eslint-disable-next-line no-console
+    console.debug('[findCompletions] start', { uri: document.uri, position });
     
     // 1. Tokenize the document
     const lexResult = CRMLexer.tokenize(code);
+    // eslint-disable-next-line no-console
+    console.debug('[findCompletions] tokens', lexResult.tokens.length, 'errors', lexResult.errors.length);
     if (lexResult.errors.length > 0) {
       return { isIncomplete: false, items: [] };
     }
     
-    // 2. Parse to build CST
-    const cst = parse(lexResult.tokens);
-    if (!cst) {
-      return { isIncomplete: false, items: [] };
+  // 2. Parse to build CST
+  const cst = parse(lexResult.tokens);
+    // Debug: top-level CST nodes
+    // eslint-disable-next-line no-console
+    console.debug('[findCompletions] cstChildren', cst ? Object.keys((cst as AnyCstNode).children || {}) : undefined);
+    if (cst && (cst as AnyCstNode).children?.functionDefinition) {
+      // eslint-disable-next-line no-console
+      console.debug('[findCompletions] functionDefChildren', Object.keys(((cst as AnyCstNode).children.functionDefinition[0] as AnyCstNode).children || {}));
+      const block = ((cst as AnyCstNode).children.functionDefinition[0] as AnyCstNode).children.block?.[0] as AnyCstNode | undefined;
+      if (block) {
+        // eslint-disable-next-line no-console
+        console.debug('[findCompletions] functionBlockChildren', Object.keys(block.children || {}));
+      }
     }
+    // 3. Build symbol table for symbol resolution (fallback to empty table if parse failed)
+    const symbolTable: SymbolTable = cst
+      ? buildSymbolTable(cst as unknown as AnyCstNode, code)
+      : new SymbolTable();
     
-    // 3. Build symbol table for symbol resolution
-    const symbolTable = buildSymbolTable(cst as unknown as AnyCstNode, code);
+  // 4. Detect completion context
+  const context = detectCompletionContext(lexResult.tokens, position, code);
+  const cursorOffset = positionToOffset(position, code);
+        // Determine the initial scope based on cursor offset if available
+        let initialScopeId = undefined as number | undefined;
+        if (typeof (symbolTable.findScopeByOffset) === 'function') {
+          initialScopeId = (symbolTable.findScopeByOffset as (offset: number) => number | undefined)(cursorOffset);
+          // If we're at EOF (offset may equal source length), try offset-1 fallback
+          if (initialScopeId === undefined && cursorOffset > 0) {
+            initialScopeId = (symbolTable.findScopeByOffset as (offset: number) => number | undefined)(cursorOffset - 1);
+          }
+        } else {
+          initialScopeId = symbolTable.getCurrentScopeId();
+        }
     
-    // 4. Detect completion context
-    const context = detectCompletionContext(lexResult.tokens, position, code);
-    
-    // 5. Collect completions based on context
+  // Debug: token at cursor
+    // eslint-disable-next-line no-console
+    const tokenBeforeCursor = findTokenBeforePosition(lexResult.tokens, cursorOffset);
+    // eslint-disable-next-line no-console
+    console.debug('[findCompletions] tokenBeforeCursor', tokenBeforeCursor?.tokenType?.name, tokenBeforeCursor?.image, tokenBeforeCursor?.startOffset, tokenBeforeCursor?.endOffset);
+
+  // Debug: symbol table scopes (for scope detection)
+  // eslint-disable-next-line no-console,@typescript-eslint/no-explicit-any
+  console.debug('[findCompletions] scopes', Array.from((symbolTable as any).scopes?.values?.() || []).map((s: any) => ({ id: s.id, start: s.startOffset, end: s.endOffset, parentId: s.parent?.id, symbols: Array.from(s.symbols.keys()) })));
+
+  // Debug: lookup for var1
+  // eslint-disable-next-line no-console,@typescript-eslint/no-explicit-any
+  console.debug('[findCompletions] var1Symbol', (symbolTable as any).resolve ? (symbolTable as any).resolve('var1') : undefined);
+
+    // If we couldn't find a scope by offset, try to recover using the token
+    // immediately before the cursor. This helps with EOF and incomplete
+    // block scenarios where the end offset may be missing.
+    if (initialScopeId === undefined && tokenBeforeCursor && tokenBeforeCursor.startOffset !== undefined) {
+      // Try finding scope by token offsets (start or end)
+      try {
+        if (typeof (symbolTable.findScopeByOffset) === 'function') {
+          initialScopeId = (symbolTable.findScopeByOffset as (offset: number) => number | undefined)(tokenBeforeCursor.startOffset!);
+          if (initialScopeId === undefined && tokenBeforeCursor.endOffset !== undefined) {
+            initialScopeId = (symbolTable.findScopeByOffset as (offset: number) => number | undefined)(tokenBeforeCursor.endOffset);
+          }
+        }
+      } catch {
+        // ignore
+      }
+
+      // If still not found, try to locate the symbol by name and use its scope
+      if (initialScopeId === undefined) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const scopes = (symbolTable as any).scopes as Map<number, any> | undefined;
+        if (scopes) {
+          for (const s of scopes.values()) {
+            for (const sym of s.symbols.values()) {
+              if (sym.name === tokenBeforeCursor.image) {
+                initialScopeId = s.id;
+                break;
+              }
+            }
+            if (initialScopeId !== undefined) break;
+          }
+        }
+      }
+
+    // If still no scope found, pick the scope which has a symbol with the
+    // nearest declaration before the cursor. This helps when scopes lack
+    // explicit start/end offsets (e.g., incomplete blocks or parse recovery).
+    if (initialScopeId === undefined && typeof cursorOffset === 'number') {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const scopes = (symbolTable as any).scopes as Map<number, any> | undefined;
+      if (scopes) {
+        let bestScope: number | undefined;
+        let bestDeclarationOffset = -1;
+        for (const [sid, s] of scopes.entries()) {
+          for (const sym of s.symbols.values()) {
+            if (typeof sym.declarationStart === 'number' && sym.declarationStart <= cursorOffset) {
+              if (sym.declarationStart > bestDeclarationOffset) {
+                bestDeclarationOffset = sym.declarationStart;
+                bestScope = sid;
+              }
+            }
+          }
+        }
+        if (bestScope !== undefined) initialScopeId = bestScope;
+      }
+    }
+    }
+
+  // Debug: initial scope id after offset and fallback
+  // eslint-disable-next-line no-console
+  console.debug('[findCompletions] initialScopeId', initialScopeId);
+
+  // 5. Collect completions based on context
     const items: CompletionItem[] = [];
-    
+
     // Add symbol-based completions (variables, functions, structs)
     if (context.includeSymbols) {
-      addSymbolCompletions(items, symbolTable, context);
+      // If the initial scope ends at EOF, treat the declaration filter
+      // offset as the end of the scope so that symbols declared earlier in
+      // an unfinished function are visible. Otherwise use the cursor offset.
+      let declarationFilterOffset = cursorOffset;
+      if (typeof initialScopeId === 'number') {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const startScope = (symbolTable as any).getScopeById(initialScopeId);
+          if (startScope && typeof startScope.endOffset === 'number' && code && startScope.endOffset === code.length - 1) {
+            // Only treat the scope end offset as a replacement for the cursor
+            // filtering offset when the end offset was inferred (missing
+            // closing brace). This avoids wrongly exposing later declarations
+            // when the user is at an arbitrary cursor within a scope.
+            const st = symbolTable as unknown as import('../../semantic/symbols.js').SymbolTable;
+            const endInferred = typeof st.getScopeEndInferred === 'function' && st.getScopeEndInferred(startScope.id);
+            if (endInferred) declarationFilterOffset = startScope.endOffset;
+        }
+      }
+      addSymbolCompletions(items, symbolTable, context, initialScopeId, declarationFilterOffset);
     }
     
     // Add keyword completions
@@ -74,13 +194,16 @@ export function findCompletions(
     
     // Add API method completions
     if (context.includeApi && apiCache) {
-      addApiCompletions(items, apiCache);
+      addApiCompletions(items, apiCache, context.prefix);
     }
     
     // Mark as incomplete if we have a very large number of items
     const isIncomplete = items.length > 1000;
     
-    return { isIncomplete, items };
+  // Debug: log item count and labels for failing tests
+  // eslint-disable-next-line no-console
+  console.debug('[findCompletions] items', items.length, items.map(i => i.label));
+  return { isIncomplete, items };
   } catch (error) {
     // Silent failure - return empty list
     return { isIncomplete: false, items: [] };
@@ -96,6 +219,7 @@ interface CompletionContext {
   includeApi: boolean;
   filterToStructs: boolean;
   filterToMembers: boolean;
+  prefix?: string;
   memberAccessPrefix?: string; // For dot notation like "myStruct."
 }
 
@@ -132,6 +256,22 @@ function detectCompletionContext(
   
   if (!tokenBeforeCursor) {
     return context;
+  }
+
+  // Detect prefix when inside an identifier token (e.g., "myVar")
+  if (tokenBeforeCursor.tokenType.name === 'Identifier' && tokenBeforeCursor.startOffset !== undefined && tokenBeforeCursor.endOffset !== undefined) {
+    const prefixLen = offset - tokenBeforeCursor.startOffset;
+    // Only treat as an identifier prefix when the cursor is inside the token
+    // (or immediately after it). This avoids misclassifying an earlier
+    // identifier as a prefix when the cursor is in trailing whitespace or at
+    // EOF.
+    if (prefixLen > 0 && offset <= tokenBeforeCursor.endOffset + 1) {
+      const safeLen = Math.min(prefixLen, tokenBeforeCursor.image.length);
+      context.prefix = tokenBeforeCursor.image.substring(0, safeLen);
+      // When the user is typing an identifier prefix, do not suggest keywords or API methods
+      context.includeKeywords = false;
+      context.includeApi = false;
+    }
   }
   
   // Check if we're after "struct" keyword
@@ -175,19 +315,28 @@ function addSymbolCompletions(
   items: CompletionItem[],
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   symbolTable: any,
-  context: CompletionContext
+  context: CompletionContext,
+  initialScopeId?: number,
+  cursorOffset?: number
 ): void {
   const currentScopeId = symbolTable.getCurrentScopeId();
+  const startScopeId = typeof initialScopeId === 'number' ? initialScopeId : currentScopeId;
   
   // Collect all visible symbols by walking scope chain
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const visibleSymbols: Map<string, any> = new Map();
   
-  // Start from current scope and walk up to global scope
-  let scopeId: number | undefined = currentScopeId;
+  // Start from current or provided scope and walk up to global scope
+  let scopeId: number | undefined = startScopeId;
+  // Debug: log scope selection info
+  // eslint-disable-next-line no-console
+  console.debug('[addSymbolCompletions] startScopeId', startScopeId, 'currentScopeId', currentScopeId, 'cursorOffset', cursorOffset);
   while (scopeId !== undefined) {
     const scope = symbolTable.getScopeById(scopeId);
     if (!scope) break;
+    // Debug: record visited scope and its symbols
+    // eslint-disable-next-line no-console
+    console.debug('[addSymbolCompletions] visiting scope', scope.id, Array.from(scope.symbols.keys()));
     
     // Add symbols from this scope (don't overwrite - inner scopes shadow outer)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -202,7 +351,28 @@ function addSymbolCompletions(
   }
   
   // Convert symbols to completions
-  visibleSymbols.forEach((symbol) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    visibleSymbols.forEach((symbol: any) => {
+      // Debug: bail out early when investigating laterVar inclusion bug
+      if (symbol.name === 'laterVar') {
+        // eslint-disable-next-line no-console
+        console.debug('[addSymbolCompletions] laterVar check', { declarationStart: symbol.declarationStart, cursorOffset });
+      }
+      // Debug: log symbol declaration and visibility
+      // eslint-disable-next-line no-console
+      console.debug('[findCompletions] symbol', { name: symbol.name, declarationStart: symbol.declarationStart, scopeId: symbol.scopeId });
+    // Filter by typed prefix (if present)
+    if (context.prefix && !symbol.name.startsWith(context.prefix)) {
+      return;
+    }
+    // Filter out symbols declared after the cursor
+    if (typeof cursorOffset === 'number' && symbol.declarationStart !== undefined) {
+      if (symbol.declarationStart > cursorOffset) return; // declared later in source
+    }
+    // Filter by typed prefix (if any)
+    if (context.memberAccessPrefix) {
+      // we are in member access; skip general symbols
+    }
     // Apply context filtering
     if (context.filterToStructs && symbol.kind !== 'struct') {
       return; // Skip non-struct symbols when filtering to structs
@@ -287,7 +457,10 @@ function addSymbolCompletions(
       symbolId: `${symbol.scopeId}:${symbol.name}`,
     };
     
-    items.push(completion);
+  // Debug: log the completion being added
+  // eslint-disable-next-line no-console
+  console.debug('[findCompletions] addingCompletion', completion.label);
+  items.push(completion);
   });
 }
 
@@ -309,7 +482,8 @@ function addKeywordCompletions(items: CompletionItem[]): void {
     { keyword: 'String', doc: 'String type' },
     { keyword: 'Bool', doc: 'Boolean type' },
     { keyword: 'Float', doc: 'Floating-point type' },
-    { keyword: 'Void', doc: 'Void type (no return value)' },
+  { keyword: 'Void', doc: 'Void type (no return value)' },
+  { keyword: 'void', doc: 'Void type (no return value, lowercase)' },
     { keyword: 'DateTime', doc: 'DateTime type' },
     
     // Control flow keywords
@@ -342,10 +516,11 @@ function addKeywordCompletions(items: CompletionItem[]): void {
  * @param items - Array to append completions to
  * @param apiCache - The API reference cache
  */
-function addApiCompletions(items: CompletionItem[], apiCache: ApiReferenceCache): void {
+function addApiCompletions(items: CompletionItem[], apiCache: ApiReferenceCache, prefix?: string): void {
   const methods = apiCache.getAllMethods();
   
   methods.forEach((method) => {
+    if (prefix && !method.name.startsWith(prefix)) return;
     // Format signature for API method
     const signature = formatApiMethodSignature(method);
     
@@ -394,19 +569,25 @@ function formatApiMethodSignature(method: any): string {
  */
 function findTokenBeforePosition(tokens: IToken[], offset: number): IToken | null {
   let beforeToken: IToken | null = null;
-  
+
   for (const token of tokens) {
     if (token.startOffset === undefined || token.endOffset === undefined) continue;
-    
-    // Token is before cursor if it ends before the cursor position
+
+    // If cursor is inside this token (including right after last char), return it
+    if (token.startOffset <= offset && offset <= token.endOffset + 1) {
+      return token;
+    }
+
+    // Otherwise, token ends before cursor - remember as previous
     if (token.endOffset < offset) {
       beforeToken = token;
-    } else {
-      // We've passed the cursor position
-      break;
+      continue;
     }
+
+    // We've passed the cursor position and not inside any token
+    break;
   }
-  
+
   return beforeToken;
 }
 

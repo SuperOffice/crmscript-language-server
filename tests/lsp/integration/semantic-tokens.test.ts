@@ -495,13 +495,21 @@ Integer result = myVar;
       const tokens = getSemanticTokens(code);
       const decoded = decodeSemanticTokens(tokens.data);
 
-      // Second "myVar" should NOT have declaration modifier
+      // Filter for variable tokens
       const varTokens = decoded.filter(t => t.tokenType === SemanticTokenTypes.variable);
       
-      if (varTokens.length >= 2) {
-        const refToken = varTokens[1];
-        expect(refToken.tokenModifiers & SemanticTokenModifiers.declaration).toBe(0);
-      }
+      // Should have 3 tokens: myVar (decl), result (decl), myVar (ref)
+      expect(varTokens.length).toBe(3);
+      
+      // First myVar should have declaration modifier
+      expect(varTokens[0].tokenModifiers & SemanticTokenModifiers.declaration).not.toBe(0);
+      
+      // result should have declaration modifier
+      expect(varTokens[1].tokenModifiers & SemanticTokenModifiers.declaration).not.toBe(0);
+      
+      // Second myVar (reference) should NOT have declaration modifier
+      const refToken = varTokens[2];
+      expect(refToken.tokenModifiers & SemanticTokenModifiers.declaration).toBe(0);
     });
   });
 

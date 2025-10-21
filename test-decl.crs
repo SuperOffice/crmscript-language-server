@@ -1,0 +1,2 @@
+Integer myVar = 10;
+Integer result = myVar;

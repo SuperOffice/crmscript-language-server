@@ -214,8 +214,8 @@ void resize(Integer width, Integer height) {
 }
 `.trim();
 
-      // Hover over "width" parameter usage
-      const hover = extractHoverInfo(code, 1, 15);
+      // Hover over "width" parameter usage (starts at char 17)
+      const hover = extractHoverInfo(code, 1, 17);
 
       expect(hover).not.toBeNull();
       expect(hover?.type).toBe('Integer');

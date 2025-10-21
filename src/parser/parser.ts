@@ -168,8 +168,26 @@ class CRMParser extends CstParser {
   private forStmt = this.RULE('forStmt', () => {
     this.CONSUME(For);
     this.CONSUME(LParen);
-    // Initialization: optional statement (assignment or variable declaration)
-    this.OPTION(() => this.SUBRULE(this.returnable));
+    // Initialization: optional statement (assignment or variable declaration) OR expression
+    this.OPTION(() => {
+      this.OR([
+        // Variable declaration: type identifier ... - needs two identifiers or type with brackets
+        { ALT: () => this.SUBRULE(this.variableDeclaration), GATE: () => {
+          if (this.LA(1).tokenType !== Identifier) return false;
+          let idx = 2;
+          // Skip array dimension brackets
+          while (this.LA(idx).tokenType === LBracket) {
+            idx++; // [
+            if (this.LA(idx).tokenType === NumberLiteral) idx++; // optional size
+            if (this.LA(idx).tokenType !== RBracket) return false;
+            idx++; // ]
+          }
+          // Next should be identifier (variable name)
+          return this.LA(idx).tokenType === Identifier;
+        }},
+        { ALT: () => this.SUBRULE(this.returnable) }
+      ]);
+    });
     this.CONSUME(Semi);
     this.SUBRULE2(this.returnable);
     this.CONSUME2(Semi);

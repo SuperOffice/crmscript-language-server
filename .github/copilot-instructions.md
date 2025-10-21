@@ -1,6 +1,6 @@
 # crmscript-language-server Development Guidelines
 
-Auto-generated from all feature plans. Last updated: 2025-10-20
+Auto-generated from all feature plans. Last updated: 2025-10-21
 
 ## Active Technologies
 - TypeScript 5.x (strict mode) / Node.js LTS ≥18 + Chevrotain 10.x (parser generator), vscode-languageserver 9.x (LSP protocol), vscode-languageserver-textdocument (document sync), js-yaml (API reference parsing) (001-crmscript-language-server)
@@ -18,6 +18,7 @@ npm test; npm run lint
 TypeScript 5.x (strict mode) / Node.js LTS ≥18: Follow standard conventions
 
 ## Recent Changes
+- 2025-10-21: Semantic tokens improvements - Fixed parameter classification bug, implemented member access/property tokens, fixed declaration modifier test (707/712 tests passing - 99.3%)
 - 001-crmscript-language-server: Added TypeScript 5.x (strict mode) / Node.js LTS ≥18 + Chevrotain 10.x (parser generator), vscode-languageserver 9.x (LSP protocol), vscode-languageserver-textdocument (document sync), js-yaml (API reference parsing)
 
 <!-- MANUAL ADDITIONS START -->
