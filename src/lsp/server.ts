@@ -37,6 +37,7 @@ import { createDidChangeConfigurationHandler } from './handlers/did-change-confi
 import { findCompletions } from './handlers/completion.js';
 import { resolveCompletionItem } from './handlers/completion-resolve.js';
 import { getSemanticTokens } from './handlers/semantic-tokens.js';
+import { ApiCacheAdapter } from './adapters/api-cache-adapter.js';
 
 /**
  * CRMScript Language Server
@@ -48,6 +49,7 @@ export class CRMScriptLanguageServer {
   private readonly documentCache: DocumentCache<SourceDocument>;
   private readonly memoryMonitor: MemoryMonitor;
   private readonly apiCache: ApiReferenceCache;
+  private readonly apiCacheAdapter: ApiCacheAdapter;
   private readonly incrementalParser: IncrementalParser;
   private initialized: boolean = false;
   // Track pending request IDs per document URI so we can close timings when canceled
@@ -66,7 +68,8 @@ export class CRMScriptLanguageServer {
     this.documentCache = new DocumentCache<SourceDocument>();
     this.memoryMonitor = new MemoryMonitor();
     this.apiCache = new ApiReferenceCache();
-  this.incrementalParser = new IncrementalParser();
+    this.apiCacheAdapter = new ApiCacheAdapter(this.apiCache);
+    this.incrementalParser = new IncrementalParser();
     
     // Set up event handlers
     this.setupHandlers();
@@ -280,9 +283,8 @@ export class CRMScriptLanguageServer {
       return [];
     }
     
-    // TODO: Create adapter to convert utils.ApiReferenceCache to entities.ApiReferenceCache
-    // For now, pass undefined to skip API completions
-    const completionList = findCompletions(document, params.position, undefined);
+    // Pass API cache adapter to enable API method completions
+    const completionList = findCompletions(document, params.position, this.apiCacheAdapter);
     return completionList.items;
   }
 
@@ -292,9 +294,8 @@ export class CRMScriptLanguageServer {
   private onCompletionResolve(item: CompletionItem): CompletionItem {
     // For resolution, we need access to a document for symbol lookup
     // The item.data should contain document URI if needed
-    // For now, we'll resolve without document context (API methods only)
-    // TODO: Pass document and API cache adapter
-    return resolveCompletionItem(item, undefined, undefined);
+    // Pass API cache adapter for API method documentation
+    return resolveCompletionItem(item, undefined, this.apiCacheAdapter);
   }
 
   /**
