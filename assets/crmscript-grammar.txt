@@ -1,0 +1,88 @@
+---
+uid: crmscript-grammer
+title: Grammar in EBNF
+author: Sverre Hjelm
+date: 2004-12-25
+---
+
+# CrmScript grammer definition
+
+<program>              ::= <statement>*
+<statement>            ::= <returnable> ";"
+                         | <function definition>
+                         | <variable declaration>
+                         | <flow control>
+                         | <pre compile statement>
+                         | <struct definition>
+<function or variable> ::= <function definition> | <variable declaration>
+<pre compile statement>::= "#" <identifier> "(" <parameters> ")" ";"
+<include>              ::= "include" <string>;
+<function definition>  ::= <type> <identifier> "(" <parameters definition> ")" <block>
+<parameters definition>::= <single parameter def>?
+                         | <single parameter def> <second single parameter def>?
+<second single parameter def> ::= "," <single parameter def>
+<single parameter def> ::= <type> <identifier>
+<flow control>         ::= <if> 
+                         | <while> 
+                         | <for>
+                         | <foreach>
+                         | <return>
+<return>               ::= "return" <returnable>? ";"
+<returnable>           ::= <assignment>
+                         | <function call> <dot statement>? 
+                         | <variable reference> <dot statement>? 
+                         | <literal> 
+                         | "(" <returnable> ")"
+                         | <returnable> <operator> <returnable>
+                         | <not-operator> <returnable>
+<assignment>           ::= <variable reference> "=" <returnable>  
+<dot statement>        ::= "." <function call> <dot statement>? 
+                         | "." <variable reference> <dot statement>?
+<variable declaration> ::= <type> <identifier> 
+                         | <type> <identifier> "=" <returnable>
+<variable reference>   ::= <identifier> 
+                         | <identifier> <postfix operator>
+<operator>             ::= "+" 
+                         | "-" 
+                         | "*" 
+                         | "/" 
+                         | "%" 
+                         | "==" 
+                         | ">" 
+                         | ">=" 
+                         | "<" 
+                         | "<="
+                         | "!="
+                         | "+="
+                         | "-="
+                         | "*="
+                         | "/="
+<not-operator>         ::= "!"
+<function call>        ::= <identifier> "(" <parameters> ")"
+<parameters>           ::= <returnable>? 
+                         | <returnable> <second parameter>*
+<second parameter>     ::= "," <returnable>
+<literal>              ::= <string> 
+                         | <number>
+                         | "true"
+                         | "false"
+<string>               ::= "\"" <characters> "\"" 
+                         | "'" <characters> "'"
+<number>               ::= [0-9]+ | [0-9]+ "." [0-9]*
+<postfix operator>     ::= "++" 
+                         | "--"
+<if>                   ::= "if" "(" <returnable> ")" <block> 
+                         | "if" "(" <returnable> ")" <block> "else" <block>
+<block>                ::= <statement> 
+                         | "{" <program> "}"
+<while>                ::= "while" "(" <returnable> ")" <block>
+<for>                  ::= "for" "(" <statement>? ";" <returnable> ";" <returnable>? ")" <block>
+<foreach>              ::= "foreach" "(" <type> <identifier> "in" <variable reference> ")" <block>
+<type>                 ::= <ejscript type>
+                         | <ejscript type><array dimensions>
+<array dimensions>     ::= <array dimension>
+                         | <array dimension><array dimensions>
+<array dimension>      ::= "[" "]"
+                         | "[" <posint> "]"
+<posint>               ::= [0-9]+
+<struct definition>    ::= "struct" "{" <function or variable>* "}" ";"

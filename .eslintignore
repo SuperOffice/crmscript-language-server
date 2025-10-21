@@ -1,0 +1,18 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+out/
+
+# Test coverage
+coverage/
+
+# Configuration files
+*.config.js
+*.config.cjs
+jest.config.cjs
+
+# Temporary files
+*.tmp

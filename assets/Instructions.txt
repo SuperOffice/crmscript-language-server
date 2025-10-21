@@ -1,0 +1,34 @@
+Create a Language Server Protocol (LSP) compliant language server for CRMScript using the provided EBNF grammar definition. The language server should:
+
+Core Requirements:
+
+Parse CRMScript code according to the provided grammar rules supporting programs, statements, function definitions, variable declarations, flow control, and struct definitions
+Implement error-tolerant parsing with meaningful error recovery for incomplete or malformed code
+Support incremental document synchronization for efficient real-time editing
+Essential LSP Features to implement:
+
+Diagnostics: Report syntax errors, type mismatches, and undefined variable/function references
+Code Completion: Provide context-aware suggestions for variables, functions, types, and keywords
+Hover Information: Display type information, function signatures, and documentation
+Go to Definition: Navigate to function and variable declarations
+Document Symbols: Generate outline view showing functions, variables, and structs
+Semantic Highlighting: Distinguish between keywords, types, variables, functions, and literals
+Technical Specifications:
+
+Use TypeScript/Node.js with the 'vscode-languageserver' library
+Implement proper symbol table management for scope resolution
+Support CRMScript-specific features: structs, foreach loops, dot notation for member access
+Handle type checking for basic types and arrays as defined in the grammar
+Provide intelligent error messages that reference CRMScript syntax rules
+Project Structure:
+
+Include parser generation from the EBNF grammar
+Separate concerns: lexer, parser, semantic analyzer, and LSP message handlers
+Add comprehensive test suite covering grammar rules and LSP features
+Include configuration for integration with VS Code extension
+Please generate a complete, production-ready language server with proper error handling, logging, and documentation."
+
+
+spec: 
+
+Create a specification for building a crmscript language server for the crmscript programming language. crmscript grammer is defined in the ./assets/crmscript-grammer.txt file, and the language itself is defined in the ./assets/crmscript-language directory. The language api reference is defined in the ./assets/crmscript-language/api-reference directory as yaml files, using docfx Metadata Format Specification (https://dotnet.github.io/docfx/spec/metadata_format_spec.html).  

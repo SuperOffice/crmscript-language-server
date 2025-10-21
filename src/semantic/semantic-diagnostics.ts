@@ -1,0 +1,289 @@
+import { Diagnostic, DiagnosticSeverity } from 'vscode-languageserver';
+import { CstNode, IToken } from 'chevrotain';
+
+export type AnyCstNode = CstNode & { name?: string; children?: Record<string, unknown[]> } & Record<string, unknown>;
+import { SymbolTable } from './symbols';
+import { validateStructMembers } from './validators/struct-validator';
+import { validateTypes } from './validators/type-validator';
+import { validateNesting } from './validators/nesting-validator';
+
+// Walk CST nodes to gather declarations and references
+function walkCst(node: AnyCstNode | undefined, enter?: (n: AnyCstNode) => void, exit?: (n: AnyCstNode) => void): void {
+  if (!node) return;
+  const n = node as AnyCstNode;
+  if (n.name && enter) enter(n);
+  if (n.children) {
+    for (const key of Object.keys(n.children)) {
+      for (const child of n.children[key]) {
+        const ch = child as AnyCstNode;
+        if (ch && ch.name) {
+          // attach parent reference for later validators
+          (ch as AnyCstNode).__parent = n;
+          walkCst(ch, enter, exit);
+        }
+      }
+    }
+  }
+  if (n.name && exit) exit(n);
+}
+
+function isIToken(x: unknown): x is IToken {
+  return !!x && typeof x === 'object' && 'image' in (x as Record<string, unknown>);
+}
+
+export function computeSemanticDiagnostics(cst: AnyCstNode): Diagnostic[] {
+  const diagnostics: Diagnostic[] = [];
+  const table = new SymbolTable();
+  // Map struct name -> map of member name -> type
+  const structMembers: Map<string, Map<string, string | undefined>> = new Map();
+  // Track declared variable symbols to detect unused variables
+  const declaredVars: Map<string, { tok: IToken; used: boolean }> = new Map();
+  // Track function parameter counts to validate call arity
+  const functionParams: Map<string, number> = new Map();
+  const functionDeclToken: Map<string, IToken> = new Map();
+  const functionStack: string[] = [];
+
+  // First pass: collect variable declarations (top-level and function scope)
+  function getTypeName(typeNode: AnyCstNode | undefined): string | undefined {
+    if (!typeNode) return undefined;
+    if (!Array.isArray(typeNode.children?.Identifier) || !isIToken(typeNode.children.Identifier[0])) return undefined;
+    const base = (typeNode.children.Identifier[0] as IToken).image;
+    const dims = Array.isArray(typeNode.children?.arrayDimension) ? typeNode.children.arrayDimension!.length : 0;
+    return base + '[]'.repeat(dims);
+  }
+
+  walkCst(cst, (n) => {
+    if (process.env.DEBUG_SEM === 'true') {
+      // eslint-disable-next-line no-console
+      console.log('enter node', n.name, 'currentScope', table.getCurrentScopeId());
+    }
+      if (n.name === 'functionDefinition') {
+        // Define function name in outer scope and create a new inner scope
+        const idTokens = n.children?.Identifier;
+        if (Array.isArray(idTokens) && idTokens[0] && isIToken(idTokens[0])) {
+          const fnameTok = idTokens[0] as IToken;
+          const fname = fnameTok.image;
+          // Determine return type from type child
+          const typeNode = n.children?.type?.[0] as AnyCstNode | undefined;
+          const typeName = getTypeName(typeNode);
+          table.define(fname, 'function', typeName);
+          functionParams.set(fname, 0);
+          functionDeclToken.set(fname, fnameTok);
+          functionStack.push(fname);
+        }
+        // Create a new scope and attach its id to the node for later resolution
+        const scopeId = table.pushScope();
+        // store scope id on node for the exit callback to pop
+        (n as AnyCstNode).__scopeId = scopeId;
+      }
+      if (n.name === 'singleParameterDef') {
+        const idTokens = n.children?.Identifier;
+        if (Array.isArray(idTokens) && idTokens[0] && isIToken(idTokens[0])) {
+          const tok = idTokens[0] as IToken;
+          // get parameter type
+          const typeNode = n.children?.type?.[0] as AnyCstNode | undefined;
+          const paramType = getTypeName(typeNode);
+          const res = table.define(tok.image, 'variable', paramType);
+          if (process.env.DEBUG_SEM === 'true') {
+            // eslint-disable-next-line no-console
+            console.log('define param', tok.image, 'ok', res.ok, 'scope', table.getCurrentScopeId());
+          }
+          // Record declared parameter for unused detection only when the define succeeded
+          if (res.ok) {
+            declaredVars.set(`${res.info.name}@${res.info.scopeId}`, { tok, used: false });
+          }
+          // If we're within a function, increment its parameter count
+          if (functionStack.length > 0) {
+            const fn = functionStack[functionStack.length - 1];
+            functionParams.set(fn, (functionParams.get(fn) ?? 0) + 1);
+          }
+        }
+      }
+      if (n.name === 'variableDeclaration') {
+        // Find identifier token in children
+        const idTokens = n.children?.Identifier;
+        if (Array.isArray(idTokens) && idTokens[0] && isIToken(idTokens[0])) {
+          const tok = idTokens[0] as IToken;
+          const name = tok.image;
+          // Determine type if present
+          const typeNode = n.children?.type?.[0] as AnyCstNode | undefined;
+          const typeName = getTypeName(typeNode);
+          const res = table.define(name, 'variable', typeName);
+          if (!res.ok) {
+            diagnostics.push({
+              range: {
+                start: { line: (tok.startLine ?? 1) - 1, character: (tok.startColumn ?? 1) - 1 },
+                end: { line: (tok.endLine ?? 1) - 1, character: (tok.endColumn ?? 1) },
+              },
+              message: `Duplicate declaration of '${name}'`,
+              severity: DiagnosticSeverity.Error,
+              source: 'crmscript',
+              code: 'CRMSCRIPT_E101',
+            });
+          }
+          // Track declared variable for unused detection
+          if (res.ok) {
+            declaredVars.set(`${res.info.name}@${res.info.scopeId}`, { tok, used: false });
+          }
+        }
+      }
+      if (n.name === 'foreachStmt') {
+        const idTokens = n.children?.Identifier;
+        if (Array.isArray(idTokens) && idTokens[0] && isIToken(idTokens[0])) {
+            const tok = idTokens[0] as IToken;
+          const res = table.define(tok.image, 'variable');
+            if (res.ok) {
+              declaredVars.set(`${res.info.name}@${res.info.scopeId}`, { tok, used: false });
+            }
+        }
+      }
+      if (n.name === 'structDefinition') {
+        // Collect struct members and name if present
+        const structNameToken = n.children?.Identifier?.[0] as IToken | undefined;
+        if (structNameToken && isIToken(structNameToken)) {
+          const structName = structNameToken.image;
+          table.define(structName, 'struct');
+          const members = new Map<string, string | undefined>();
+          const varDecls = n.children?.variableDeclaration;
+          if (Array.isArray(varDecls)) {
+            for (const vd of varDecls) {
+              const idTok = (vd as AnyCstNode).children?.Identifier?.[0] as IToken | undefined;
+              const typeNode = (vd as AnyCstNode).children?.type?.[0] as AnyCstNode | undefined;
+              const memberType = getTypeName(typeNode);
+              if (idTok && isIToken(idTok)) members.set(idTok.image, memberType);
+            }
+          }
+          structMembers.set(structName, members);
+        }
+      }
+    },
+    (n) => {
+      if (n.name === 'functionDefinition') {
+        // Leave function scope created earlier
+        const sid = (n as AnyCstNode).__scopeId as number | undefined;
+        if (typeof sid === 'number') {
+          table.popScope();
+            // Pop function name tracking
+            if (functionStack.length > 0) functionStack.pop();
+        }
+      }
+    }
+  );
+
+  // Second pass: find references and check resolution
+  // During the second pass we need to temporarily set the current scope to the
+  // function scope while inside a function so that parameters and local vars
+  // resolve correctly.
+  const previousScopes: number[] = [];
+  walkCst(cst, (n) => {
+    if (n.name === 'functionDefinition') {
+      const sid = (n as AnyCstNode).__scopeId as number | undefined;
+      if (typeof sid === 'number') {
+        previousScopes.push(table.getCurrentScopeId());
+        table.setCurrentScopeById(sid);
+      }
+    }
+    if (n.name === 'variableOrFunctionCall') {
+      // variableOrFunctionCall grammar: Identifier (optional function call)
+      const idTokens = n.children?.Identifier;
+      if (Array.isArray(idTokens) && idTokens[0] && isIToken(idTokens[0])) {
+        const tok = idTokens[0] as IToken;
+        // Check for LParen to detect function call - skip function calls
+        const lparen = n.children?.LParen;
+        if (!lparen) {
+          const name = tok.image;
+          // Determine current scope by walking ancestor nodes to find enclosing functionDefinition
+          // (Simpler approach: rely on table.resolve which uses current scope; to be safe ensure we set current scope when entering functionDefinition nodes)
+          const resolved = table.resolve(name);
+          if (!resolved) {
+            diagnostics.push({
+              range: {
+                start: { line: (tok.startLine ?? 1) - 1, character: (tok.startColumn ?? 1) - 1 },
+                end: { line: (tok.endLine ?? 1) - 1, character: (tok.endColumn ?? 1) },
+              },
+              message: `Undefined variable '${name}'`,
+              severity: DiagnosticSeverity.Error,
+              source: 'crmscript',
+              code: 'CRMSCRIPT_E100',
+            });
+          }
+          // Mark variable as used if present
+          if (resolved) {
+            const key = `${resolved.name}@${resolved.scopeId}`;
+            const rec = declaredVars.get(key);
+            if (rec) rec.used = true;
+          }
+        }
+        else {
+          // It's a function call: validate arity if function is defined
+          const name = tok.image;
+          const symbol = table.resolve(name);
+          if (symbol && symbol.kind === 'function') {
+            const expected = functionParams.get(name) ?? 0;
+            const paramsNodes = n.children?.parameters;
+            const actual = Array.isArray(paramsNodes) ? paramsNodes.length : 0;
+            if (expected !== actual && process.env.DEBUG_SEM === 'true') {
+              diagnostics.push({
+                range: {
+                  start: { line: (tok.startLine ?? 1) - 1, character: (tok.startColumn ?? 1) - 1 },
+                  end: { line: (tok.endLine ?? 1) - 1, character: (tok.endColumn ?? 1) },
+                },
+                message: `Incorrect number of arguments for '${name}': expected ${expected}, got ${actual}`,
+                severity: DiagnosticSeverity.Error,
+                source: 'crmscript',
+                code: 'CRMSCRIPT_E104',
+              });
+            }
+          }
+        }
+      }
+    }
+  });
+
+  // Exit handler to restore the scope when leaving functionDefinition nodes
+  walkCst(cst, undefined, (n) => {
+    if (n.name === 'functionDefinition') {
+      const prev = previousScopes.pop();
+      if (typeof prev === 'number') table.setCurrentScopeById(prev);
+    }
+  });
+
+  // Unused variable detection (debug-only)
+  if (process.env.DEBUG_SEM === 'true') {
+    declaredVars.forEach((v, name) => {
+      if (!v.used) {
+        const parts = name.split('@');
+        const varName = parts[0];
+        const tok = v.tok;
+        diagnostics.push({
+          range: {
+            start: { line: (tok.startLine ?? 1) - 1, character: (tok.startColumn ?? 1) - 1 },
+            end: { line: (tok.endLine ?? 1) - 1, character: (tok.endColumn ?? 1) },
+          },
+          message: `Unused variable '${varName}'`,
+          severity: DiagnosticSeverity.Warning,
+          source: 'crmscript',
+          code: 'CRMSCRIPT_W002',
+        });
+      }
+    });
+  }
+
+  // Run struct member validation (currently syntactic/lightweight)
+  if (process.env.DEBUG_SEM === 'true') {
+    // eslint-disable-next-line no-console
+    console.log('structMembers map:', JSON.stringify(Array.from(structMembers.entries()).map(([k, m]) => [k, Array.from(m.entries())])));
+  }
+  const structDiags = validateStructMembers(cst, structMembers, table);
+  diagnostics.push(...structDiags);
+
+  // Run type mismatch validator
+  const typeDiags = validateTypes(cst, table, structMembers);
+  diagnostics.push(...typeDiags);
+
+  // Run nesting depth validator
+  const nestingDiags = validateNesting(cst);
+  diagnostics.push(...nestingDiags);
+
+  return diagnostics;
+}

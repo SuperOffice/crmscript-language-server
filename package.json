@@ -1,0 +1,35 @@
+{
+  "name": "crmscript-language-server",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "build:watch": "tsc -w -p tsconfig.json",
+    "test": "jest",
+    "test:watch": "jest --watch",
+    "coverage": "jest --coverage",
+  "bench": "npm run build && node dist/src/bench/diagnostics-bench.js",
+    "lint": "eslint --ext .ts src",
+    "type-check": "tsc --noEmit",
+    "start": "node dist/lsp/server.js"
+  },
+  "dependencies": {
+    "chevrotain": "^10.5.0",
+    "js-yaml": "^4.1.0",
+    "vscode-languageserver": "^9.0.0",
+    "vscode-languageserver-textdocument": "^1.0.8"
+  },
+  "devDependencies": {
+    "@types/jest": "^29.5.4",
+    "@types/js-yaml": "^4.0.9",
+    "@types/node": "^20.0.0",
+    "@typescript-eslint/eslint-plugin": "^6.21.0",
+    "@typescript-eslint/parser": "^6.21.0",
+    "eslint": "^8.56.0",
+    "jest": "^29.7.0",
+    "prettier": "^3.2.5",
+    "ts-jest": "^29.1.1",
+    "typescript": "^5.4.0"
+  }
+}
