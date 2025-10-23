@@ -1,0 +1,38 @@
+// Test auto-completion (IntelliSense)
+
+Integer count = 10;
+String message;
+
+// Type 'cou' and trigger IntelliSense (Ctrl+Space) - should suggest 'count'
+// c
+
+// Type 'mes' and trigger IntelliSense - should suggest 'message'
+// m
+
+// Test function parameter completion
+String greet(String firstName, String lastName) {
+  return firstName + " " + lastName;
+}
+
+// Type 'gre' and trigger IntelliSense - should suggest 'greet(firstName, lastName)'
+// g
+
+// Test struct member completion
+struct Contact {
+  String name;
+  String email;
+  Integer phone;
+};
+
+Contact c;
+// Type 'c.' and IntelliSense should show: name, email, phone
+// c.
+
+// Test built-in type completions
+Vector items;
+// Type 'items.' and IntelliSense should show Vector methods
+// items.
+
+Map data;
+// Type 'data.' and IntelliSense should show Map methods
+// data.

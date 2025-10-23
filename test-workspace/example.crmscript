@@ -1,0 +1,55 @@
+// Example CRMScript file demonstrating language features
+
+// Variables and types
+Integer count = 42;
+String message = "Hello, CRMScript!";
+Bool isActive = true;
+Float percentage = 99.3;
+
+// Function declaration
+String greet(String name) {
+  return "Hello, " + name + "!";
+}
+
+// Struct definition
+struct Person {
+  String firstName;
+  String lastName;
+  Integer age;
+};
+
+// Struct usage
+Person p;
+p.firstName = "John";
+p.lastName = "Doe";
+p.age = 30;
+
+// Control flow
+if (count > 40) {
+  message = greet(p.firstName);
+}
+
+// Loops
+for (Integer i = 0; i < 10; i++) {
+  count = count + i;
+}
+
+// Built-in types
+DateTime now = getCurrentDateTime();
+Vector names;
+names.pushBack("Alice");
+names.pushBack("Bob");
+
+// Map usage
+Map settings;
+settings.insert("theme", "dark");
+settings.insert("fontSize", "14");
+
+// Member access
+String theme = settings.get("theme");
+Integer size = names.size();
+
+// Foreach loop
+foreach (String name in names) {
+  printLine(name);
+}

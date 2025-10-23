@@ -1,0 +1,25 @@
+// File with intentional errors to test diagnostics
+
+// Missing semicolon - should show error
+Integer count = 42
+
+// Type mismatch - should show error
+Integer value = "this is a string";
+
+// Undefined variable - should show error
+String result = unknownVariable;
+
+// Undefined function - should show error
+callUndefinedFunction();
+
+// Invalid member access - should show error
+Integer num = 123;
+String test = num.someMethod();
+
+// Missing closing brace - should show error
+if (count > 0) {
+  printLine("Count is positive");
+
+// Correct code for comparison
+String correctMessage = "This line is correct";
+Integer correctCount = 100;

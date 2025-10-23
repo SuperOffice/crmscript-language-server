@@ -219,7 +219,36 @@ See the [recommended testing approach](#testing-with-vs-code) section for detail
 
 ### Testing with VS Code
 
-For comprehensive setup instructions including extension scaffolding, sample code, and debugging configurations, see the comment in the source code or ask about "VS Code extension setup".
+To use the language server in VS Code:
+
+1. Build the language server:
+
+   ```text
+   npm run build
+   ```
+
+2. Navigate to the extension directory and install dependencies:
+
+   ```text
+   cd vscode-extension
+   npm install
+   ```
+
+3. Launch the extension:
+
+   - Open the root folder in VS Code
+   - Press F5 (starts Extension Development Host)
+   - Open any file from `test-workspace/` (e.g., `example.crmscript`)
+
+4. Verify features:
+
+   - **Syntax highlighting**: Keywords and strings should be colored
+   - **Diagnostics**: Open `test-workspace/errors.crmscript` - should show errors
+   - **IntelliSense**: Press Ctrl+Space to see completions
+   - **Go to Definition**: Press F12 on any identifier
+   - **Hover**: Hover over variables/functions for type info
+
+For detailed extension documentation, see `vscode-extension/README.md`.
 
 The extension should:
 

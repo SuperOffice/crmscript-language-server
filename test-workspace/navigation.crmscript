@@ -1,0 +1,33 @@
+// Test go-to-definition (F12) and navigation
+
+// Define a function
+String formatName(String first, String last) {
+  return first + " " + last;
+}
+
+// Define another function
+Integer calculateAge(Integer birthYear) {
+  Integer currentYear = 2024;
+  return currentYear - birthYear;
+}
+
+// Define a struct
+struct Employee {
+  String name;
+  Integer age;
+  String department;
+};
+
+// Usage - use F12 on these identifiers to jump to definitions
+String fullName = formatName("John", "Doe");
+Integer age = calculateAge(1990);
+
+Employee emp;
+emp.name = fullName;
+emp.age = age;
+emp.department = "Engineering";
+
+// Use F12 on 'formatName' above to jump to line 4
+// Use F12 on 'calculateAge' above to jump to line 9
+// Use F12 on 'Employee' above to jump to line 15
+// Use F12 on 'emp.name' to jump to line 16

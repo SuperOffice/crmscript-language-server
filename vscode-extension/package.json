@@ -1,0 +1,82 @@
+{
+  "name": "crmscript-lsp-client",
+  "displayName": "CRMScript Language Support",
+  "description": "Language support for CRMScript with LSP features",
+  "version": "0.1.0",
+  "publisher": "crmscript",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "activationEvents": [
+    "onLanguage:crmscript"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "crmscript",
+        "aliases": [
+          "CRMScript",
+          "crmscript"
+        ],
+        "extensions": [
+          ".crmscript",
+          ".crm"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "crmscript",
+        "scopeName": "source.crmscript",
+        "path": "./syntaxes/crmscript.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "CRMScript",
+      "properties": {
+        "crmscript.apiYamlPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to CRMScript API reference YAML file"
+        },
+        "crmscript.diagnostics.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable/disable diagnostics"
+        },
+        "crmscript.logging.level": {
+          "type": "string",
+          "enum": [
+            "error",
+            "warn",
+            "info",
+            "debug"
+          ],
+          "default": "info",
+          "description": "Logging verbosity"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "package": "vsce package",
+    "install-extension": "code --install-extension crmscript-lsp-client-0.1.0.vsix"
+  },
+  "devDependencies": {
+    "@types/node": "^18.0.0",
+    "@types/vscode": "^1.75.0",
+    "typescript": "^5.0.0",
+    "@vscode/vsce": "^2.19.0"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.0"
+  }
+}
