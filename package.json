@@ -7,10 +7,11 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "build:watch": "tsc -w -p tsconfig.json",
+    "consolidate-api": "tsx scripts/consolidate-api-yaml.ts",
     "test": "jest",
     "test:watch": "jest --watch",
     "coverage": "jest --coverage",
-  "bench": "npm run build && node dist/src/bench/diagnostics-bench.js",
+    "bench": "npm run build && node dist/src/bench/diagnostics-bench.js",
     "lint": "eslint --ext .ts src",
     "type-check": "tsc --noEmit",
     "start": "node dist/lsp/server.js"
@@ -31,6 +32,7 @@
     "jest": "^29.7.0",
     "prettier": "^3.2.5",
     "ts-jest": "^29.1.1",
+    "tsx": "^4.20.6",
     "typescript": "^5.4.0"
   }
 }

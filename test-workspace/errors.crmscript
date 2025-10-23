@@ -19,7 +19,7 @@ String test = num.someMethod();
 // Missing closing brace - should show error
 if (count > 0) {
   printLine("Count is positive");
-
+=
 // Correct code for comparison
 String correctMessage = "This line is correct";
 Integer correctCount = 100;

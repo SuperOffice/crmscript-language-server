@@ -3,6 +3,15 @@
 Integer count = 10;
 String message;
 
+struct {
+
+  showMessage()
+  {
+    print("show my message");
+  }
+};
+
+
 // Type 'cou' and trigger IntelliSense (Ctrl+Space) - should suggest 'count'
 // c
 
@@ -24,15 +33,33 @@ struct Contact {
   Integer phone;
 };
 
-Contact c;
+Contact[] contacts;
+
+foreach(Contact c in contacts) {
+  c.name = "";
+}
+
 // Type 'c.' and IntelliSense should show: name, email, phone
 // c.
 
 // Test built-in type completions
 Vector items;
-// Type 'items.' and IntelliSense should show Vector methods
+// Type 'items.' and IntelliSense should show Vector methods: pushBack, get, size, etc.
 // items.
 
 Map data;
-// Type 'data.' and IntelliSense should show Map methods
+// Type 'data.' and IntelliSense should show Map methods: insert, get, exists, etc.
 // data.
+
+// Test API methods from YAML
+DateTime now;
+// Type 'now.' and IntelliSense should show DateTime methods: toString, addDays, etc.
+// now.
+
+String text = "Hello";
+// Type 'text.' and IntelliSense should show String methods: length, toUpper, substring, etc.
+// text.
+
+SearchEngine se;
+// Type 'se.' and IntelliSense should show SearchEngine methods: addCriteria, executeTextual, etc.
+// se.
