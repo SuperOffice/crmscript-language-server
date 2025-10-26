@@ -1,4 +1,4 @@
-import { parseCRMScript } from './src/parser/parser';
+import { parseCRMScript } from '../src/parser/parser';
 import * as fs from 'fs';
 
 const code = fs.readFileSync('test-for-loop.crmscript', 'utf8');

@@ -1,11 +1,11 @@
-const { computeDiagnostics } = require('./dist/src/diagnostics/diagnostics.js');
-const { ApiReferenceCache } = require('./dist/src/utils/api-cache.js');
-const { ApiCacheAdapter } = require('./dist/src/lsp/adapters/api-cache-adapter.js');
+const { computeDiagnostics } = require('../dist/src/diagnostics/diagnostics.js');
+const { ApiReferenceCache } = require('../dist/src/utils/api-cache.js');
+const { ApiCacheAdapter } = require('../dist/src/lsp/adapters/api-cache-adapter.js');
 
 // Set up API cache
 const apiCache = new ApiReferenceCache();
-const apiPath = './assets/api-reference.yaml';
-const success = apiCache.load(apiPath);
+const yamlPath = path.resolve(__dirname, '../assets/api-reference.yaml');
+const success = apiCache.load(yamlPath);
 console.log('API cache loaded:', success, 'with', apiCache.methods.size, 'methods');
 
 // Test with small code sample

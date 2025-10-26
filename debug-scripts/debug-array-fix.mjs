@@ -1,6 +1,6 @@
 // Quick test to verify array type extraction fix
-import { CRMParser } from './dist/parser/parser.js';
-import { CRMLexer } from './dist/parser/tokens.js';
+import { CRMParser } from '../dist/parser/parser.js';
+import { CRMLexer } from '../dist/parser/tokens.js';
 import { ScopeBuilder } from './dist/semantic/scope-builder.js';
 
 // Test string array declaration

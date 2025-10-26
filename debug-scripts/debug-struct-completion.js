@@ -1,6 +1,6 @@
-const { CRMScriptParser } = require('./dist/src/parser/parser.js');
-const { buildSymbolTable } = require('./dist/src/semantic/scope-builder.js');
-const { findCompletions } = require('./dist/src/lsp/handlers/completion.js');
+const { CRMScriptParser } = require('../dist/src/parser/parser.js');
+const { buildSymbolTable } = require('../dist/src/semantic/scope-builder.js');
+const { findCompletions } = require('../dist/src/lsp/handlers/completion.js');
 
 console.log('Testing struct member completion filtering...\n');
 

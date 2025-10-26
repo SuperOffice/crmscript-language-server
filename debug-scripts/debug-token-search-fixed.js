@@ -1,8 +1,8 @@
 const { TextDocument } = require('vscode-languageserver-textdocument');
 const { Position } = require('vscode-languageserver');
-const { CRMLexer } = require('./dist/src/parser/tokens.js');
+const { CRMLexer } = require('../dist/src/parser/tokens.js');
 
-// Test the findTokenBeforePosition function
+// Test the FIXED findTokenBeforePosition function
 function findTokenBeforePosition(tokens, offset) {
   let beforeToken = null;
   console.log(`Finding token before offset ${offset}:`);
@@ -10,12 +10,20 @@ function findTokenBeforePosition(tokens, offset) {
   for (const token of tokens) {
     if (token.startOffset === undefined || token.endOffset === undefined) continue;
     
-    const insideCondition = token.startOffset <= offset && offset <= token.endOffset + 1;
+    const exactStartCondition = token.startOffset === offset;
+    const insideCondition = token.startOffset < offset && offset <= token.endOffset + 1;
     const beforeCondition = token.endOffset < offset;
     
     console.log(`  Token ${token.tokenType.name}("${token.image}") [${token.startOffset}-${token.endOffset}]:`);
-    console.log(`    inside: ${token.startOffset} <= ${offset} && ${offset} <= ${token.endOffset + 1} = ${insideCondition}`);
+    console.log(`    exactStart: ${token.startOffset} === ${offset} = ${exactStartCondition}`);
+    console.log(`    inside: ${token.startOffset} < ${offset} && ${offset} <= ${token.endOffset + 1} = ${insideCondition}`);
     console.log(`    before: ${token.endOffset} < ${offset} = ${beforeCondition}`);
+
+    // If cursor is exactly at the start of this token, return it
+    if (exactStartCondition) {
+      console.log(`    *** RETURNING this token (exact start)`);
+      return token;
+    }
 
     // If cursor is inside this token (including right after last char), return it
     if (insideCondition) {
@@ -59,6 +67,6 @@ lexResult.tokens.forEach((token, i) => {
   console.log(`${i}: ${token.tokenType.name}("${token.image}") [${token.startOffset}-${token.endOffset}]`);
 });
 
-console.log('\nTesting findTokenBeforePosition:');
+console.log('\nTesting FIXED findTokenBeforePosition:');
 const result = findTokenBeforePosition(lexResult.tokens, offset);
 console.log('\nResult:', result ? `${result.tokenType.name}("${result.image}")` : 'null');

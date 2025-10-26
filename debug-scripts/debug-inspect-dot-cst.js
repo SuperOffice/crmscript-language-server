@@ -1,5 +1,5 @@
-const { parse } = require('./dist/src/parser/parser.js');
-const { CRMLexer } = require('./dist/src/parser/tokens.js');
+const { parse } = require('../dist/src/parser/parser.js');
+const { CRMLexer } = require('../dist/src/parser/tokens.js');
 
 function inspectDotAssignment() {
   const content = `emp.age = 25;`;

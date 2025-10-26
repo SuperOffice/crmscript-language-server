@@ -6,10 +6,10 @@ const fs = require('fs');
 const path = require('path');
 
 // Import the compiled completion handler
-const { findCompletions } = require('./dist/src/lsp/handlers/completion.js');
+const { findCompletions } = require('../dist/src/lsp/handlers/completion.js');
 const { TextDocument } = require('vscode-languageserver-textdocument');
-const { ApiCacheAdapter } = require('./dist/src/lsp/adapters/api-cache-adapter.js');
-const { ApiReferenceCache } = require('./dist/src/utils/api-cache.js');
+const { ApiCacheAdapter } = require('../dist/src/lsp/adapters/api-cache-adapter.js');
+const { ApiReferenceCache } = require('../dist/src/utils/api-cache.js');
 
 async function testArrayCompletion() {
   try {
@@ -17,7 +17,9 @@ async function testArrayCompletion() {
     
     // Create API cache and load YAML
     const apiCache = new ApiReferenceCache();
-    const yamlPath = path.join(__dirname, 'assets', 'api-reference.yaml');
+
+    // Load API reference YAML from path ../assets/api-reference.yaml
+    const yamlPath = path.resolve(__dirname, '../assets/api-reference.yaml');
     
     if (fs.existsSync(yamlPath)) {
       apiCache.load(yamlPath);

@@ -1,4 +1,4 @@
-const { getSemanticTokens, decodeSemanticTokens, SemanticTokenTypes } = require('./dist/tests/lsp/integration/semantic-tokens.test.js');
+const { getSemanticTokens, decodeSemanticTokens, SemanticTokenTypes } = require('../dist/tests/lsp/integration/semantic-tokens.test.js');
 
 const code = `
 Integer myVar = 10;

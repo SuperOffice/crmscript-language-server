@@ -1,12 +1,12 @@
 const { TextDocument } = require('vscode-languageserver-textdocument');
 const { Position } = require('vscode-languageserver');
-const { findCompletions } = require('./dist/src/lsp/handlers/completion.js');
-const { ApiReferenceCache } = require('./dist/src/utils/api-cache.js');
-const { ApiCacheAdapter } = require('./dist/src/lsp/adapters/api-cache-adapter.js');
+const { findCompletions } = require('../dist/src/lsp/handlers/completion.js');
+const { ApiReferenceCache } = require('../dist/src/utils/api-cache.js');
+const { ApiCacheAdapter } = require('../dist/src/lsp/adapters/api-cache-adapter.js');
 const path = require('path');
 
 // Load API cache like in the test
-const yamlPath = path.resolve(process.cwd(), 'assets/api-reference.yaml');
+const yamlPath = path.resolve(__dirname, '../assets/api-reference.yaml');
 const apiCache = new ApiReferenceCache();
 const success = apiCache.load(yamlPath);
 

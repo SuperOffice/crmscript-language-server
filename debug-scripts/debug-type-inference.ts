@@ -4,11 +4,12 @@
  */
 
 import { readFileSync } from 'fs';
-import { CRMLexer } from './src/parser/tokens.js';
-import { parse } from './src/parser/parser.js';
-import { computeSemanticDiagnostics } from './src/semantic/semantic-diagnostics.js';
-import { ApiReferenceCache } from './src/utils/api-cache.js';
-import { ApiCacheAdapter } from './src/lsp/adapters/api-cache-adapter.js';
+import { CRMLexer } from '../src/parser/tokens.js';
+import { parse } from '../src/parser/parser.js';
+import { computeSemanticDiagnostics } from '../src/semantic/semantic-diagnostics.js';
+import { ApiReferenceCache } from '../src/utils/api-cache.js';
+import { ApiCacheAdapter } from '../src/lsp/adapters/api-cache-adapter.js';
+import path from 'path';
 
 async function testNavigationDiagnostics() {
   // Read the navigation file
@@ -19,7 +20,8 @@ async function testNavigationDiagnostics() {
   
   // Load API cache
   const apiCache = new ApiReferenceCache();
-  const success = apiCache.load('./assets/api-reference.yaml');
+  const yamlPath = path.resolve(__dirname, '../assets/api-reference.yaml');
+  const success = apiCache.load(yamlPath);
   if (!success) {
     console.log('Failed to load API cache');
     return;

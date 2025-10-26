@@ -1,6 +1,6 @@
 const { TextDocument } = require('vscode-languageserver-textdocument');
 const { Position } = require('vscode-languageserver');
-const { CRMLexer } = require('./dist/src/parser/tokens.js');
+const { CRMLexer } = require('../dist/src/parser/tokens.js');
 
 // Test string literal completion - this is what the failing test is doing
 const code = 'void test() {\n  "hello".\n}';
