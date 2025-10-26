@@ -3,7 +3,6 @@ import { CstNode, IToken } from 'chevrotain';
 
 export type AnyCstNode = CstNode & { name?: string; children?: Record<string, unknown[]> } & Record<string, unknown>;
 import { SymbolTable } from './symbols';
-import { validateStructMembers } from './validators/struct-validator';
 import { validateTypes } from './validators/type-validator';
 import { validateNesting } from './validators/nesting-validator';
 import { ApiCacheAdapter } from '../lsp/adapters/api-cache-adapter';
@@ -124,6 +123,10 @@ export function computeSemanticDiagnostics(cst: AnyCstNode, apiCache?: ApiCacheA
             const typeNode = n.children?.type?.[0] as AnyCstNode | undefined;
             const typeName = getTypeName(typeNode);
             const res = table.define(name, 'variable', typeName);
+            if (process.env.DEBUG_SEM === 'true') {
+              // eslint-disable-next-line no-console
+              console.log('define variable', name, 'type', typeName, 'ok', res.ok, 'scope', table.getCurrentScopeId());
+            }
             if (!res.ok) {
               diagnostics.push({
                 range: {
@@ -267,6 +270,81 @@ export function computeSemanticDiagnostics(cst: AnyCstNode, apiCache?: ApiCacheA
         }
       }
     }
+    if (n.name === 'dotStatement') {
+      // Validate struct member access inline during the first pass when scope context is available
+      const varCall = n.children?.variableOrFunctionCall?.[0] as AnyCstNode | undefined;
+      if (varCall && Array.isArray(varCall.children?.Identifier) && varCall.children?.Identifier[0]) {
+        const prop = varCall.children.Identifier[0] as unknown as { image?: string; startLine?: number; startColumn?: number; endLine?: number; endColumn?: number };
+        // Find object name by walking up to parent primaryExpression
+        let objectName: string | undefined;
+        const gp = ((n as unknown) as AnyCstNode & { __parent?: AnyCstNode }).__parent as AnyCstNode | undefined;
+        if (gp && Array.isArray(gp.children?.variableOrFunctionCall) && gp.children.variableOrFunctionCall[0]) {
+          const left = gp.children.variableOrFunctionCall[0] as AnyCstNode;
+          const idTok = left.children?.Identifier?.[0] as unknown as { image?: string } | undefined;
+          if (idTok && typeof idTok.image === 'string') objectName = idTok.image;
+        }
+        
+        if (prop && typeof prop.image === 'string' && objectName) {
+          // Resolve the base variable type in the current scope context
+          const baseType = table.resolve(objectName)?.type;
+          if (baseType) {
+            // Map array types to Array for API lookup, same logic as completion handler
+            let baseTypeName = baseType;
+            if (baseType.endsWith('[]')) {
+              baseTypeName = 'Array';
+            }
+            
+            // Check if the member exists
+            const members = structMembers.get(baseTypeName);
+            let foundMember: string | undefined;
+            if (members) {
+              // First try exact match
+              if (members.has(prop.image)) {
+                foundMember = members.get(prop.image);
+              } else {
+                // Then try to find a method that starts with the name (for API cache methods with signatures)
+                for (const [memberName, memberType] of members) {
+                  if (memberName.startsWith(prop.image + '(')) {
+                    foundMember = memberType;
+                    break;
+                  }
+                }
+              }
+            }
+            
+            // For arrays, check built-in methods when API cache is not available
+            if (!foundMember && baseTypeName === 'Array') {
+              const builtInArrayMethods = [
+                'pushBack', 'pushFront', 'popBack', 'popFront', 'isEmpty', 'length', 'clear',
+                'first', 'last', 'buildString', 'toJsonString', 'fromJsonString'
+              ];
+              foundMember = builtInArrayMethods.includes(prop.image) ? 'void' : undefined;
+            }
+            
+            // Determine if we should validate this type
+            const shouldValidate = members !== undefined || baseTypeName === 'Array';
+            
+            // Only report diagnostics if we should validate this type and member was not found
+            if (!foundMember && shouldValidate) {
+              if (process.env.DEBUG_SEM === 'true') {
+                // eslint-disable-next-line no-console
+                console.log(`[inline-struct-validator] Invalid member '${prop.image}' on '${objectName}' (type: ${baseType} -> ${baseTypeName})`);
+              }
+              diagnostics.push({
+                range: {
+                  start: { line: (prop.startLine ?? 1) - 1, character: (prop.startColumn ?? 1) - 1 },
+                  end: { line: (prop.endLine ?? 1) - 1, character: (prop.endColumn ?? 1) - 1 },
+                },
+                message: `Invalid struct member access '${prop.image}' on '${objectName}'`,
+                severity: DiagnosticSeverity.Error,
+                source: 'crmscript',
+                code: 'CRMSCRIPT_E102',
+              });
+            }
+          }
+        }
+      }
+    }
   });
 
   // Exit handler to restore the scope when leaving functionDefinition nodes
@@ -327,8 +405,9 @@ export function computeSemanticDiagnostics(cst: AnyCstNode, apiCache?: ApiCacheA
     // eslint-disable-next-line no-console
     console.log('structMembers map:', JSON.stringify(Array.from(structMembers.entries()).map(([k, m]) => [k, Array.from(m.entries())])));
   }
-  const structDiags = validateStructMembers(cst, structMembers, table);
-  diagnostics.push(...structDiags);
+  // Run struct member validation (now handled inline during first pass for proper scope context)
+  // const structDiags = validateStructMembers(cst, structMembers, table);
+  // diagnostics.push(...structDiags);
 
   // Run type mismatch validator
   const typeDiags = validateTypes(cst, table, structMembers, apiCache);

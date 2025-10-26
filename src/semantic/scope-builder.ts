@@ -5,6 +5,9 @@ import { IToken } from 'chevrotain';
 // Import tokens only when needed in fallback paths to avoid unused import warnings
 import { Range, Position } from 'vscode-languageserver/node';
 
+// Performance optimization: disable debug logging in production
+const DEBUG_SCOPE_BUILDER = process.env.DEBUG_SCOPE_BUILDER === 'true';
+
 export function buildSymbolTable(cst: AnyCstNode, sourceCode?: string): SymbolTable {
   const table = new SymbolTable();
   const functionStack: string[] = [];
@@ -120,8 +123,10 @@ export function buildSymbolTable(cst: AnyCstNode, sourceCode?: string): SymbolTa
   // produce tokens in a non-linear order which breaks brace matching.
   tokens.sort((a, b) => (a.startOffset! - b.startOffset!));
   // Debug: print tokens scanned for this node (useful while diagnosing)
-  // eslint-disable-next-line no-console
-  console.debug('[computeBlockRange] tokens', tokens.map(t => `${(t.tokenType as { name?: string }).name}(${t.image}) [${t.startOffset}-${t.endOffset}]`));
+  if (DEBUG_SCOPE_BUILDER) {
+    // eslint-disable-next-line no-console
+    console.debug('[computeBlockRange] tokens', tokens.map(t => `${(t.tokenType as { name?: string }).name}(${t.image}) [${t.startOffset}-${t.endOffset}]`));
+  }
       // Find the first LCurly in this node's tokens. If an anchorOffset is
       // provided prefer the first LCurly after that offset (useful for
       // finding a loop's body after the header closing paren).
@@ -187,8 +192,10 @@ export function buildSymbolTable(cst: AnyCstNode, sourceCode?: string): SymbolTa
         functionStack.push(fname);
       }
   // Debug: show current scope before pushing for-loop scope
-  // eslint-disable-next-line no-console
-  console.debug('[buildSymbolTable] pushScope for', node.name, 'currentScope', table.getCurrentScopeId());
+  if (DEBUG_SCOPE_BUILDER) {
+    // eslint-disable-next-line no-console
+    console.debug('[buildSymbolTable] pushScope for', node.name, 'currentScope', table.getCurrentScopeId());
+  }
   const sid = table.pushScope();
       // Determine scope byte range from the function's block
       try {
@@ -203,8 +210,10 @@ export function buildSymbolTable(cst: AnyCstNode, sourceCode?: string): SymbolTa
           startOffset = br.start;
           endOffset = br.end;
           // Debug: show matched braces if any
-          // eslint-disable-next-line no-console
-          console.debug('[buildSymbolTable] function block range', { startOffset, endOffset, hasLCurly: br.hasLCurly, hasRCurly: br.hasRCurly });
+          if (DEBUG_SCOPE_BUILDER) {
+            // eslint-disable-next-line no-console
+            console.debug('[buildSymbolTable] function block range', { startOffset, endOffset, hasLCurly: br.hasLCurly, hasRCurly: br.hasRCurly });
+          }
           // If we have a curly block but the closing '}' is missing (parse
           // recovery may leave out the RCurly token), extend the scope to the
           // end of the document so completions at EOF are treated as inside
@@ -228,7 +237,10 @@ export function buildSymbolTable(cst: AnyCstNode, sourceCode?: string): SymbolTa
                   table.getScopeById(sid)!.endOffsetInferred = true;
                 }
                 // eslint-disable-next-line no-console
-                console.debug('[buildSymbolTable] scopeRange', { id: sid, startOffset, endOffset });
+                if (DEBUG_SCOPE_BUILDER) {
+                  // eslint-disable-next-line no-console
+                  console.debug('[buildSymbolTable] scopeRange', { id: sid, startOffset, endOffset });
+                }
           }
         }
       } catch (err) {
@@ -242,12 +254,16 @@ export function buildSymbolTable(cst: AnyCstNode, sourceCode?: string): SymbolTa
     if (node.name === 'block') {
       const hasLCurly = Array.isArray(node.children?.LCurly) && node.children.LCurly.length > 0;
       // Debug: show block children and whether it's marked as function block
-      // eslint-disable-next-line no-console
-      console.debug('[buildSymbolTable] block found, hasLCurly=', hasLCurly, '__isFunctionBlock=', (node as AnyCstNode).__isFunctionBlock, 'children=', Object.keys(node.children || {}));
+      if (DEBUG_SCOPE_BUILDER) {
+        // eslint-disable-next-line no-console
+        console.debug('[buildSymbolTable] block found, hasLCurly=', hasLCurly, '__isFunctionBlock=', (node as AnyCstNode).__isFunctionBlock, 'children=', Object.keys(node.children || {}));
+      }
       if (hasLCurly && !(node as AnyCstNode).__isFunctionBlock) {
   // Debug: show current scope before pushing block scope
-  // eslint-disable-next-line no-console
-  console.debug('[buildSymbolTable] pushScope for block, currentScope', table.getCurrentScopeId());
+  if (DEBUG_SCOPE_BUILDER) {
+    // eslint-disable-next-line no-console
+    console.debug('[buildSymbolTable] pushScope for block, currentScope', table.getCurrentScopeId());
+  }
   const sid = table.pushScope();
   const br = computeBlockRange(node);
   startOffset = br.start;
@@ -289,8 +305,10 @@ export function buildSymbolTable(cst: AnyCstNode, sourceCode?: string): SymbolTa
   scanTokens(node, tokens);
   // Ensure tokens are in source order for header slicing
   tokens.sort((a, b) => (a.startOffset ?? 0) - (b.startOffset ?? 0));
-  // eslint-disable-next-line no-console
-  console.debug('[buildSymbolTable] for tokens', tokens.map(t => `${(t.tokenType as { name?: string }).name}(${t.image}) [${t.startOffset}-${t.endOffset}]`));
+  if (DEBUG_SCOPE_BUILDER) {
+    // eslint-disable-next-line no-console
+    console.debug('[buildSymbolTable] for tokens', tokens.map(t => `${(t.tokenType as { name?: string }).name}(${t.image}) [${t.startOffset}-${t.endOffset}]`));
+  }
       // Compute the scope range from the loop's block only so we don't
       // accidentally include tokens after the loop (e.g. outer function's
       // closing brace). Prefer to find matching braces from the token stream
@@ -485,7 +503,20 @@ export function buildSymbolTable(cst: AnyCstNode, sourceCode?: string): SymbolTa
       if (Array.isArray(idTokens) && idTokens[0]) {
         const tok = idTokens[0] as IToken;
         const typeNode = node.children?.type?.[0] as AnyCstNode | undefined;
-        const typeName = typeNode && Array.isArray(typeNode.children?.Identifier) ? (typeNode.children.Identifier[0] as IToken).image : undefined;
+        
+        // Extract type name including array dimensions
+        let typeName: string | undefined;
+        if (typeNode && Array.isArray(typeNode.children?.Identifier)) {
+          const baseType = (typeNode.children.Identifier[0] as IToken).image;
+          const arrayDimensions = typeNode.children?.arrayDimension;
+          
+          if (arrayDimensions && Array.isArray(arrayDimensions) && arrayDimensions.length > 0) {
+            // Build type name with array brackets: "String[]", "Integer[][]", etc.
+            typeName = baseType + '[]'.repeat(arrayDimensions.length);
+          } else {
+            typeName = baseType;
+          }
+        }
   const result = table.define(tok.image, 'variable', typeName);
     // Debug: report variable definition and current scope
     // eslint-disable-next-line no-console

@@ -4,6 +4,11 @@
 String name = "hello world";
 Integer count = 42;
 Array items;
+
+String[] strings;
+strings.pushBack("SomeValue");
+strings.pushBack("Testing");
+
 Bool isValid = true;
 DateTime now;
 Float rate = 3.14;

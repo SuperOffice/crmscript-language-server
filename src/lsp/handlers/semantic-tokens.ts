@@ -120,13 +120,13 @@ function classifyToken(
   if (isKeyword(tokenTypeName)) {
     semanticType = SemanticTokenType.Keyword;
   }
+  // Class types from API cache should be highlighted as structs (check BEFORE type keywords)
+  else if (tokenTypeName === 'Identifier' && apiCache && isClassType(token.image, apiCache)) {
+    semanticType = SemanticTokenType.Struct;
+  }
   // Type identifiers (Integer, String, Bool, etc. are identifiers, not keywords in lexer)
   else if (tokenTypeName === 'Identifier' && isTypeKeyword(token.image)) {
     semanticType = SemanticTokenType.Keyword;
-  }
-  // Class types from API cache should be highlighted as structs (check before type keywords)
-  else if (tokenTypeName === 'Identifier' && apiCache && isClassType(token.image, apiCache)) {
-    semanticType = SemanticTokenType.Struct;
   }
   // Numbers
   else if (tokenTypeName === 'NumberLiteral' || tokenTypeName === 'IntegerLiteral' || tokenTypeName === 'FloatLiteral') {

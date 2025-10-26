@@ -164,15 +164,23 @@ export function computeDiagnostics(
     // Compute semantic diagnostics for the full CST, regardless of changedRange
     const semanticDiags = computeSemanticDiagnostics(semanticCst as unknown as AnyCstNode, apiCache);
     
-    // Filter semantic diagnostics by changedRange only if explicitly requested AND incremental was successful
-    if (changedRange && parseTokens === tokens) {
-      // Only filter if we didn't fall back to full parsing
+    // Filter semantic diagnostics by changedRange if explicitly requested
+    if (changedRange) {
       const filteredSemanticDiags = semanticDiags.filter(diag => {
         const line = diag.range.start.line;
-        return line >= changedRange.startLine && line <= changedRange.endLine;
+        const included = line >= changedRange.startLine && line <= changedRange.endLine;
+        if (process.env.DEBUG_SEM === 'true') {
+          // eslint-disable-next-line no-console
+          console.log(`[diagnostic-filter] Line ${line}: ${included ? 'INCLUDED' : 'EXCLUDED'} (range: ${changedRange.startLine}-${changedRange.endLine})`);
+        }
+        return included;
       });
       diagnostics.push(...filteredSemanticDiags);
     } else {
+      if (process.env.DEBUG_SEM === 'true') {
+        // eslint-disable-next-line no-console
+        console.log(`[diagnostic-filter] NOT FILTERING: no changedRange specified`);
+      }
       // Always include all semantic diagnostics for consistency
       diagnostics.push(...semanticDiags);
     }

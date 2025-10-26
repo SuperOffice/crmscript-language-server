@@ -1,0 +1,12 @@
+// CRMScript file with comments causing issues
+
+void test() {
+  DateTime dt = DateTime.Now();
+  // why is this failing?
+  dt = dt.addMonth(4);
+  
+  NSAppointmentAgent aa = NSAppointmentAgent();
+  NSRecurrenceInfo ae = NSRecurrenceInfo();
+  // this causes red squiggle
+  NSRecurrenceInfo ri = aa.CalculateDays(ae);
+}

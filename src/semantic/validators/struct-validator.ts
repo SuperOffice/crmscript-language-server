@@ -39,10 +39,18 @@ export function validateStructMembers(cst: AnyCstNode, structMembers: Map<string
   function walk(node?: AnyCstNode): void {
     if (!node || !node.children) return;
     if (node.name === 'dotStatement') {
+      if (process.env.DEBUG_SEM === 'true') {
+        // eslint-disable-next-line no-console
+        console.log(`[struct-validator] Found dotStatement node`);
+      }
       // dotStatement -> Dot, variableOrFunctionCall (the property name lives in the variableOrFunctionCall)
       const varCall = node.children?.variableOrFunctionCall?.[0] as AnyCstNode | undefined;
       if (varCall && Array.isArray(varCall.children?.Identifier) && varCall.children?.Identifier[0]) {
         const prop = varCall.children.Identifier[0] as unknown as { image?: string; startLine?: number; startColumn?: number; endLine?: number; endColumn?: number };
+        if (process.env.DEBUG_SEM === 'true') {
+          // eslint-disable-next-line no-console
+          console.log(`[struct-validator] Found property: ${prop.image}`);
+        }
         // Find object name by walking up to parent primaryExpression and inspecting its children
         let objectName: string | undefined;
         // parent reference may not be present; try to derive by looking at sibling nodes at grandparent
@@ -52,6 +60,10 @@ export function validateStructMembers(cst: AnyCstNode, structMembers: Map<string
           const idTok = left.children?.Identifier?.[0] as unknown as { image?: string } | undefined;
           if (idTok && typeof idTok.image === 'string') objectName = idTok.image;
         }
+        if (process.env.DEBUG_SEM === 'true') {
+          // eslint-disable-next-line no-console
+          console.log(`[struct-validator] Found objectName: ${objectName}`);
+        }
         if (prop && typeof prop.image === 'string' && objectName) {
           // Build the full chain operations for the primaryExpression to correctly
           // handle nested dot/index access like `o.i.v` or `arr[0].x`.
@@ -60,20 +72,63 @@ export function validateStructMembers(cst: AnyCstNode, structMembers: Map<string
 
           const ops = collectPrimaryOps(gp);
 
+          if (process.env.DEBUG_SEM === 'true') {
+            // eslint-disable-next-line no-console
+            console.log(`[struct-validator] Operations chain:`, ops.map(o => `${o.type}:${o.id || 'index'}`));
+          }
+
           // Resolve chain step-by-step and report invalid member access for the
           // current property only.
           if (ops.length === 0) return;
           // Start with base variable symbol
           const base = ops[0].id;
-          let currentType = base ? table.resolve(base)?.type : undefined;
+          const baseToken = ops[0].tok;
+          
+          // Resolve the symbol in the correct scope context using token offset
+          let currentType: string | undefined;
+          if (base && baseToken && typeof baseToken.startOffset === 'number') {
+            const scopeId = table.findScopeByOffset(baseToken.startOffset);
+            if (scopeId !== undefined) {
+              const originalScope = table.getCurrentScopeId();
+              table.setCurrentScopeById(scopeId);
+              currentType = table.resolve(base)?.type;
+              table.setCurrentScopeById(originalScope);
+            } else {
+              currentType = base ? table.resolve(base)?.type : undefined;
+            }
+          } else {
+            currentType = base ? table.resolve(base)?.type : undefined;
+          }
+          
+          if (process.env.DEBUG_SEM === 'true') {
+            // eslint-disable-next-line no-console
+            console.log(`[struct-validator] Base type for '${base}': ${currentType}`);
+            // eslint-disable-next-line no-console
+            console.log(`[struct-validator] Token offset: ${baseToken?.startOffset}, Resolved scope: ${baseToken ? table.findScopeByOffset(baseToken.startOffset!) : 'N/A'}`);
+          }
           for (const o of ops.slice(1)) {
             if (!currentType) break;
             if (o.type === 'index') {
               if (currentType.endsWith('[]')) currentType = currentType.slice(0, -2);
               else { currentType = undefined; break; }
             } else if (o.type === 'prop') {
-              const baseTypeName = currentType.endsWith('[]') ? currentType.slice(0, -2) : currentType;
+              // Map array types to Array for API lookup, same logic as completion handler
+              let baseTypeName = currentType;
+              if (currentType.endsWith('[]')) {
+                baseTypeName = 'Array';
+              }
+              
+              if (process.env.DEBUG_SEM === 'true') {
+                // eslint-disable-next-line no-console
+                console.log(`[struct-validator] Checking property '${o.id}' on type '${currentType}' (mapped to '${baseTypeName}')`);
+              }
+              
               const members = structMembers.get(baseTypeName);
+              
+              if (process.env.DEBUG_SEM === 'true') {
+                // eslint-disable-next-line no-console
+                console.log(`[struct-validator] Members for '${baseTypeName}':`, members ? Array.from(members.keys()) : 'undefined');
+              }
               
               // Check if any member matches - either exact match or starts with method name
               let foundMember: string | undefined;
@@ -92,13 +147,28 @@ export function validateStructMembers(cst: AnyCstNode, structMembers: Map<string
                 }
               }
               
-              if (!foundMember) {
+              // For arrays, check built-in methods when API cache is not available
+              if (!foundMember && baseTypeName === 'Array') {
+                const builtInArrayMethods = [
+                  'pushBack', 'pushFront', 'popBack', 'popFront', 'isEmpty', 'length', 'clear',
+                  'first', 'last', 'buildString', 'toJsonString', 'fromJsonString'
+                ];
+                foundMember = builtInArrayMethods.includes(o.id!) ? 'void' : undefined;
+              }
+              
+              // Determine if we should validate this type
+              // We validate if:
+              // 1. We have explicit member information (from API cache or struct definitions)
+              // 2. OR it's an Array type (we have built-in knowledge of arrays)
+              // We do NOT validate built-in API types when the API cache is empty
+              const shouldValidate = members !== undefined || 
+                                   baseTypeName === 'Array';
+              
+              // Only report diagnostics if we should validate this type
+              if (!foundMember && shouldValidate) {
                 // Only emit diagnostic when the missing member is the current dot's property
                 if (o.id === prop.image) {
-                  if (process.env.DEBUG_SEM === 'true') {
-                    // eslint-disable-next-line no-console
-                    console.log('struct-validator: object=', objectName, 'type=', currentType, 'members=', members ? Array.from(members.keys()) : undefined);
-                  }
+                  // Debug logging removed for cleaner output
                   diagnostics.push({
                     range: {
                       start: { line: (o.tok?.startLine ?? 1) - 1, character: (o.tok?.startColumn ?? 1) - 1 },

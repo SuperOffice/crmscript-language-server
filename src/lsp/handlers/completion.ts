@@ -324,7 +324,42 @@ function detectCompletionContext(
         context.filterToMembers = true;
         context.memberAccessPrefix = 'String'; // Treat as String type
         return context;
+      } else if (tokenBeforeDot.tokenType.name === 'RBracket') {
+        // Array index access (e.g., "strings[0]." or "matrix[0][1].")
+        // Need to find the base variable before the LBracket
+        const arrayInfo = findArrayBaseVariable(tokens, tokenBeforeDot);
+        if (arrayInfo) {
+          context.includeSymbols = false;
+          context.includeKeywords = false;
+          context.includeApi = false;
+          context.filterToMembers = true;
+          // Use special marker to indicate array indexing with depth info
+          context.memberAccessPrefix = `__ARRAY_INDEX__:${arrayInfo.variableName}:${arrayInfo.arrayDepth}`;
+          return context;
+        }
       }
+    }
+  }
+  
+  // Fallback: Check if we're in a member access context by examining the text directly
+  // This helps when tokenization is confused by malformed syntax
+  const cursorOffset = positionToOffset(position, sourceCode);
+  if (sourceCode && cursorOffset > 0) {
+    // Look for pattern: identifier.{cursor} or identifier.{partial_text}{cursor}
+    const beforeCursor = sourceCode.substring(Math.max(0, cursorOffset - 50), cursorOffset);
+    
+    // More flexible pattern that handles malformed syntax like aa.. or aa.; or aa.unknown
+    // Look for identifier followed by dot, then anything (including more dots, semicolons, etc.)
+    const memberAccessMatch = beforeCursor.match(/(\w+)\..*$/);
+    
+    if (memberAccessMatch) {
+      const variableName = memberAccessMatch[1];
+      context.includeSymbols = false;
+      context.includeKeywords = false; 
+      context.includeApi = false;
+      context.filterToMembers = true;
+      context.memberAccessPrefix = variableName;
+      return context;
     }
   }
   
@@ -638,6 +673,56 @@ function findTokenBeforePosition(tokens: IToken[], offset: number): IToken | nul
  * @param targetToken - The target token
  * @returns The token before target, or null
  */
+/**
+ * Finds the base variable name and array access depth for expressions like "strings[0]" or "matrix[0][1]"
+ * Given the RBracket token, walks backwards to find the variable name and counts array dimensions
+ */
+function findArrayBaseVariable(tokens: IToken[], rBracketToken: IToken): { variableName: string; arrayDepth: number } | null {
+  const tokenIndex = tokens.indexOf(rBracketToken);
+  if (tokenIndex === -1) return null;
+  
+  // Walk backwards to find all array access levels
+  let bracketDepth = 1; // Start with 1 since we're at RBracket
+  let arrayAccessCount = 0;
+  let variableName: string | null = null;
+  
+  for (let i = tokenIndex - 1; i >= 0; i--) {
+    const token = tokens[i];
+    
+    if (token.tokenType.name === 'RBracket') {
+      bracketDepth++;
+    } else if (token.tokenType.name === 'LBracket') {
+      bracketDepth--;
+      if (bracketDepth === 0) {
+        arrayAccessCount++;
+        
+        // Look at what's before this LBracket
+        if (i > 0) {
+          const beforeToken = tokens[i - 1];
+          if (beforeToken.tokenType.name === 'Identifier') {
+            // This is the base variable (e.g., "matrix" in "matrix[0][1]")
+            variableName = beforeToken.image;
+            break;
+          } else if (beforeToken.tokenType.name === 'RBracket') {
+            // This is nested array access, continue backwards
+            continue;
+          }
+        }
+        break;
+      }
+    }
+  }
+  
+  if (variableName) {
+    return { variableName, arrayDepth: arrayAccessCount };
+  }
+  
+  return null;
+}
+
+/**
+ * Finds the previous token in the token array.
+ */
 function findTokenBeforeToken(tokens: IToken[], targetToken: IToken): IToken | null {
   let beforeToken: IToken | null = null;
   
@@ -751,7 +836,7 @@ function addGlobalApiMethodCompletions(
  * 
  * @param items - Array to append completions to
  * @param apiCacheAdapter - The API cache adapter
- * @param variableName - The name of the variable to get type for
+ * @param variableName - The name of the variable to get type for (or special marker for array indexing)
  * @param symbolTable - Symbol table for type resolution
  * @param _cursorOffset - Current cursor offset for scope resolution (unused for now)
  */
@@ -765,43 +850,78 @@ function addTypeMemberCompletions(
   // eslint-disable-next-line no-console
   console.debug('[addTypeMemberCompletions] called with variableName:', variableName);
   
+  // Check if this is array indexing context (from findArrayBaseVariable)
+  const isArrayIndexing = variableName.startsWith('__ARRAY_INDEX__:');
+  let actualVariableName = variableName;
+  let arrayDepth = 1; // Default to 1 for backwards compatibility
+  
+  if (isArrayIndexing) {
+    const parts = variableName.split(':');
+    actualVariableName = parts[1] || variableName;
+    arrayDepth = parseInt(parts[2]) || 1;
+    // eslint-disable-next-line no-console
+    console.debug('[addTypeMemberCompletions] array indexing detected, variable:', actualVariableName, 'depth:', arrayDepth);
+  }
+  
   // First, try to resolve the variable to get its type
   let typeName: string | undefined;
   
   try {
-    const symbol = resolveSymbol(symbolTable, variableName);
+    const symbol = resolveSymbol(symbolTable, actualVariableName);
     // eslint-disable-next-line no-console
     console.debug('[addTypeMemberCompletions] resolved symbol:', symbol);
     if (symbol && symbol.type) {
       typeName = symbol.type;
+      
+      // If this is array indexing, strip the appropriate number of array dimensions
+      if (isArrayIndexing) {
+        let tempType = typeName;
+        for (let i = 0; i < arrayDepth && tempType.endsWith('[]'); i++) {
+          tempType = tempType.slice(0, -2);
+        }
+        typeName = tempType;
+        // eslint-disable-next-line no-console
+        console.debug(`[addTypeMemberCompletions] array indexing, stripped ${arrayDepth} dimensions, element type:`, typeName);
+      }
     }
   } catch (error) {
     // eslint-disable-next-line no-console
     console.debug('[addTypeMemberCompletions] symbol resolution failed:', error);
     // If resolution fails, assume the variable name itself is the type name
-    typeName = variableName;
+    typeName = actualVariableName;
   }
   
   // If we couldn't determine the type, try the variable name as type name
   if (!typeName) {
-    typeName = variableName;
+    typeName = actualVariableName;
   }
   
   // Also try to manually check the symbol table's scopes for debugging
   // eslint-disable-next-line no-console
-  console.debug('[addTypeMemberCompletions] manually checking symbol table for', variableName);
+  console.debug('[addTypeMemberCompletions] manually checking symbol table for', actualVariableName);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const scopes = (symbolTable as any).scopes as Map<number, any> | undefined;
   if (scopes) {
     for (const [scopeId, scope] of scopes.entries()) {
-      if (scope.symbols.has(variableName)) {
-        const manualSymbol = scope.symbols.get(variableName);
+      if (scope.symbols.has(actualVariableName)) {
+        const manualSymbol = scope.symbols.get(actualVariableName);
         // eslint-disable-next-line no-console
         console.debug('[addTypeMemberCompletions] found symbol manually in scope', scopeId, ':', manualSymbol);
         if (manualSymbol && manualSymbol.type) {
           typeName = manualSymbol.type;
           // eslint-disable-next-line no-console
           console.debug('[addTypeMemberCompletions] overriding typeName from manual search:', typeName);
+          
+          // If this is array indexing, strip the appropriate number of array dimensions
+          if (isArrayIndexing && typeName) {
+            let tempType = typeName;
+            for (let i = 0; i < arrayDepth && tempType.endsWith('[]'); i++) {
+              tempType = tempType.slice(0, -2);
+            }
+            typeName = tempType;
+            // eslint-disable-next-line no-console
+            console.debug(`[addTypeMemberCompletions] array indexing, stripped ${arrayDepth} dimensions, element type:`, typeName);
+          }
         }
         break;
       }
@@ -818,8 +938,17 @@ function addTypeMemberCompletions(
     return;
   }
   
+  // Map array types to Array for API method lookup
+  // String[], Integer[], etc. should all map to Array type
+  let apiTypeName = typeName;
+  if (typeName.endsWith('[]')) {
+    apiTypeName = 'Array';
+    // eslint-disable-next-line no-console
+    console.debug('[addTypeMemberCompletions] mapped array type', typeName, 'to', apiTypeName);
+  }
+  
   // Get the type's members
-  const typeMembers = apiCacheAdapter.getTypeMembers(typeName);
+  const typeMembers = apiCacheAdapter.getTypeMembers(apiTypeName);
   // eslint-disable-next-line no-console
   console.debug('[addTypeMemberCompletions] typeMembers count:', typeMembers.length);
   

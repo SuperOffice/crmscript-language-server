@@ -390,6 +390,31 @@ function isKeyword(tokenTypeName: string): boolean {
 }
 
 /**
+ * Find struct members belonging to a specific struct type
+ * @param symbolTable Symbol table to search
+ * @param structType Name of the struct type
+ * @returns Map of member name to member type
+ */
+function findStructMembers(symbolTable: SymbolTable, structType: string): Map<string, string> {
+  const members = new Map<string, string>();
+  
+  // Access the internal scopes to find struct members
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const structScopes = (symbolTable as any).scopes as Map<number, any> | undefined;
+  if (structScopes) {
+    for (const [, scope] of structScopes.entries()) {
+      for (const [, symbol] of scope.symbols.entries()) {
+        if (symbol.kind === 'structMember' && symbol.parentStruct === structType) {
+          members.set(symbol.name, symbol.type || 'Unknown');
+        }
+      }
+    }
+  }
+  
+  return members;
+}
+
+/**
  * Detect member access pattern (object.method) and provide hover info
  * @param tokens All tokens in the document
  * @param currentToken Token at cursor position
@@ -403,10 +428,6 @@ function detectMemberAccess(
   symbolTable: SymbolTable,
   apiCache?: ApiCacheAdapter
 ): HoverInfo | null {
-  if (!apiCache) {
-    return null;
-  }
-
   const currentTokenIndex = tokens.indexOf(currentToken);
   if (currentTokenIndex === -1) {
     return null;
@@ -451,27 +472,39 @@ function detectMemberAccess(
       symbolTable.setCurrentScopeById(originalScopeId);
       
       if (objectSymbol && objectSymbol.type) {
-        // Look for method in the object's type
-        const qualifiedMethodName = `${objectSymbol.type}.${methodName}`;
-        let apiMethod = apiCache.getMethod(qualifiedMethodName);
-        
-        // Also try with parentheses (DocFX format)
-        if (!apiMethod) {
-          apiMethod = apiCache.getMethod(`${objectSymbol.type}.${methodName}()`);
-        }
-        
-        // Try just the method name as fallback
-        if (!apiMethod) {
-          // Get all methods for the type and find matching method name
-          const typeMethods = apiCache.getMethodsInNamespace(objectSymbol.type);
-          const matchingMethod = typeMethods.find(m => m.name === methodName);
-          if (matchingMethod) {
-            apiMethod = matchingMethod;
+        // Look for method in the object's type (if API cache is available)
+        let apiMethod = undefined;
+        if (apiCache) {
+          const qualifiedMethodName = `${objectSymbol.type}.${methodName}`;
+          apiMethod = apiCache.getMethod(qualifiedMethodName);
+          
+          // Also try with parentheses (DocFX format)
+          if (!apiMethod) {
+            apiMethod = apiCache.getMethod(`${objectSymbol.type}.${methodName}()`);
+          }
+          
+          // Try just the method name as fallback
+          if (!apiMethod) {
+            // Get all methods for the type and find matching method name
+            const typeMethods = apiCache.getMethodsInNamespace(objectSymbol.type);
+            const matchingMethod = typeMethods.find(m => m.name === methodName);
+            if (matchingMethod) {
+              apiMethod = matchingMethod;
+            }
           }
         }
         
         if (apiMethod) {
           const hoverContent = generateApiMethodHover(apiMethod);
+          const hoverRange = tokenToRange(currentToken, tokens.map(t => t.image).join(''));
+          return createMarkdownHoverInfo(hoverContent, hoverRange);
+        }
+        
+        // If no API method found, check for user-defined struct members
+        const structMembers = findStructMembers(symbolTable, objectSymbol.type);
+        const memberType = structMembers.get(methodName);
+        if (memberType) {
+          const hoverContent = `\`\`\`crmscript\n${memberType} ${methodName}\n\`\`\``;
           const hoverRange = tokenToRange(currentToken, tokens.map(t => t.image).join(''));
           return createMarkdownHoverInfo(hoverContent, hoverRange);
         }

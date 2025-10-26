@@ -30,8 +30,8 @@ Integer a = fullName.toInteger();
 Integer age = calculateAge(1990);
 
 DateTime dt;
-// why is this failing?
 
+// why is this failing?
 dt = dt.addMonth(4);
 
 Employee emp;
@@ -41,5 +41,7 @@ emp.department = "Engineering";
 
 NSAppointmentEntity ae;
 NSAppointmentAgent aa;
+
+// why is this failing?
 NSRecurrenceInfo ri = aa.CalculateDays(ae);
 
