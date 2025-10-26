@@ -1,8 +1,8 @@
 import { createToken, Lexer } from 'chevrotain';
 
 // Comments (must come before operators to avoid conflict with //)
-export const BlockComment = createToken({ name: 'BlockComment', pattern: /\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\//, line_breaks: true });
-export const LineComment = createToken({ name: 'LineComment', pattern: /\/\/[^\n\r]*/, line_breaks: false });
+export const BlockComment = createToken({ name: 'BlockComment', pattern: /\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\//, line_breaks: true, group: 'comments' });
+export const LineComment = createToken({ name: 'LineComment', pattern: /\/\/[^\r\n]*/, line_breaks: false, group: 'comments' });
 
 // Basic tokens derived from grammar definitions.
 export const WhiteSpace = createToken({ name: 'WhiteSpace', pattern: /[ \t\r\n]+/, group: Lexer.SKIPPED });

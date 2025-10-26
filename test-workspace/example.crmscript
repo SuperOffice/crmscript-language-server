@@ -18,6 +18,10 @@ struct Person {
   Integer age;
 };
 
+SearchEngine se;
+
+
+
 // Struct usage
 Person p;
 p.firstName = "John";
@@ -27,6 +31,7 @@ p.age = 30;
 // Control flow
 if (count > 40) {
   message = greet(p.firstName);
+  
 }
 
 // Loops
@@ -39,6 +44,9 @@ DateTime now = getCurrentDateTime();
 Vector names;
 names.pushBack("Alice");
 names.pushBack("Bob");
+
+Map settings;
+
 
 // Map usage
 Map settings;

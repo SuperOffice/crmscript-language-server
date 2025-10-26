@@ -4,7 +4,7 @@ Integer count = 10;
 String message;
 
 struct {
-
+  
   showMessage()
   {
     print("show my message");

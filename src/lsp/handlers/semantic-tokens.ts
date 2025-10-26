@@ -60,9 +60,16 @@ export function getSemanticTokens(document: TextDocument): SemanticTokens {
     // 4. Classify each token
     const tokens: TokenInfo[] = [];
     const allTokens = lexResult.tokens;
-    for (let i = 0; i < allTokens.length; i++) {
-      const token = allTokens[i];
-      const classification = classifyToken(token, symbolTable, code, allTokens, i);
+    
+    // Include comment tokens from the comments group
+    const commentTokens = lexResult.groups?.comments || [];
+    const allTokensIncludingComments = [...allTokens, ...commentTokens].sort((a, b) => 
+      (a.startOffset ?? 0) - (b.startOffset ?? 0)
+    );
+    
+    for (let i = 0; i < allTokensIncludingComments.length; i++) {
+      const token = allTokensIncludingComments[i];
+      const classification = classifyToken(token, symbolTable, code, allTokensIncludingComments, i);
       if (classification) {
         tokens.push(classification);
       }

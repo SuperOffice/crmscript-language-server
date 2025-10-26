@@ -41,7 +41,7 @@
       "properties": {
         "crmscript.apiYamlPath": {
           "type": "string",
-          "default": "",
+          "default": "assets/api-reference.yaml",
           "description": "Path to CRMScript API reference YAML file"
         },
         "crmscript.diagnostics.enabled": {

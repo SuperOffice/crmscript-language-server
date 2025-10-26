@@ -1,4 +1,4 @@
-// Test go-to-definition (F12) and navigation
+/* Test go-to-definition (F12) and navigation */
 
 // Define a function
 String formatName(String first, String last) {
@@ -11,10 +11,15 @@ Integer calculateAge(Integer birthYear) {
   return currentYear - birthYear;
 }
 
-// Define a struct
+/*
+ name: Employee
+*/
 struct Employee {
+  // This is the name of the employee
   String name;
+  // This is the age of the employee
   Integer age;
+  //This is the employee department
   String department;
 };
 

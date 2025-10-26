@@ -1,10 +1,18 @@
 import { Diagnostic, DiagnosticSeverity } from 'vscode-languageserver';
 import type { AnyCstNode } from '../semantic-diagnostics';
 import { SymbolTable } from '../symbols';
+import { inferExpressionType } from '../type-inferencer';
+import { CstNode } from '../../parser/cst-node';
 
 
 function exprType(node: AnyCstNode | undefined, table: SymbolTable, structMembers?: Map<string, Map<string, string | undefined>>): string | undefined {
   if (!node) return undefined;
+
+  // Use the type inferencer first, as it handles literals correctly
+  const inferredType = inferExpressionType(node as CstNode, table);
+  if (inferredType) {
+    return inferredType.type;
+  }
 
   // Helper: find any token-type child anywhere in subtree
   function findToken(n: AnyCstNode | undefined, tokenName: string): unknown | undefined {
@@ -19,10 +27,17 @@ function exprType(node: AnyCstNode | undefined, table: SymbolTable, structMember
     return undefined;
   }
 
-  // Check for primitive tokens anywhere inside the expression subtree
-  if (findToken(node, 'NumberLiteral')) return 'Integer';
+  // Use proper type inference for literals
+  if (findToken(node, 'NumberLiteral')) {
+    const numberToken = findToken(node, 'NumberLiteral') as { image?: string } | undefined;
+    if (numberToken?.image?.includes('.')) {
+      return 'Float';
+    } else {
+      return 'Integer';
+    }
+  }
   if (findToken(node, 'StringLiteral')) return 'String';
-  if (findToken(node, 'True') || findToken(node, 'False')) return 'Boolean';
+  if (findToken(node, 'True') || findToken(node, 'False')) return 'Bool';
 
   // Avoid returning a symbol type for any identifier found deep in the subtree
   // (this prevented resolving dot/index chains like `o.i.v`). We'll resolve

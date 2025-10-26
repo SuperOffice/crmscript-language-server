@@ -301,7 +301,7 @@ methods:
       expect(cache.loadError!.message).toContain('parameters" must be an array');
     });
 
-    it('should handle invalid parameter structure', () => {
+    it('should gracefully skip invalid parameter structure', () => {
       const yaml = `
 methods:
   - name: test
@@ -314,8 +314,12 @@ methods:
       const filepath = createYamlFile('invalid-param.yaml', yaml);
       const result = cache.load(filepath);
 
-      expect(result).toBe(false);
-      expect(cache.loadError).toBeDefined();
+      // Should succeed and load the method, just without the invalid parameter
+      expect(result).toBe(true);
+      expect(cache.methods.size).toBe(1);
+      const method = cache.getMethod('test');
+      expect(method).toBeDefined();
+      expect(method!.parameters).toHaveLength(0); // Invalid parameter skipped
     });
 
     it('should clear previous data on failed load', () => {

@@ -3,6 +3,7 @@ import { CRMLexer, Semi, LCurly, RCurly } from '../parser/tokens.js';
 import { parse, parserInstance } from '../parser/parser.js';
 import type { IToken } from 'chevrotain';
 import { computeSemanticDiagnostics, AnyCstNode } from '../semantic/semantic-diagnostics';
+import { ApiCacheAdapter } from '../lsp/adapters/api-cache-adapter';
 
 function getNumericProp(obj: unknown, prop: string): number | undefined {
   if (!obj || typeof obj !== 'object') return undefined;
@@ -10,7 +11,12 @@ function getNumericProp(obj: unknown, prop: string): number | undefined {
   return typeof v === 'number' ? v : undefined;
 }
 
-export function computeDiagnostics(text: string, changedRange?: { startLine: number; endLine: number }, contextLines: number = 1): Diagnostic[] {
+export function computeDiagnostics(
+  text: string, 
+  changedRange?: { startLine: number; endLine: number },
+  contextLines: number = 2,
+  apiCache?: ApiCacheAdapter
+): Diagnostic[] {
   const diagnostics: Diagnostic[] = [];
   const lexResult = CRMLexer.tokenize(text);
 
@@ -141,7 +147,7 @@ export function computeDiagnostics(text: string, changedRange?: { startLine: num
   const cstRoot = cst;
   if (cstRoot) {
     // cstRoot is a Chevrotain CstNode - the semantic diagnostics helper accepts AnyCstNode
-  const semanticDiags = computeSemanticDiagnostics(cstRoot as unknown as AnyCstNode);
+    const semanticDiags = computeSemanticDiagnostics(cstRoot as unknown as AnyCstNode, apiCache);
     diagnostics.push(...(semanticDiags.filter(d => {
       if (!changedRange) return true;
       const line = Number(d.range?.start?.line ?? 0);

@@ -68,7 +68,25 @@ export function validateStructMembers(cst: AnyCstNode, structMembers: Map<string
             } else if (o.type === 'prop') {
               const baseTypeName = currentType.endsWith('[]') ? currentType.slice(0, -2) : currentType;
               const members = structMembers.get(baseTypeName);
-              if (!members || !members.has(o.id!)) {
+              
+              // Check if any member matches - either exact match or starts with method name
+              let foundMember: string | undefined;
+              if (members) {
+                // First try exact match
+                if (members.has(o.id!)) {
+                  foundMember = members.get(o.id!);
+                } else {
+                  // Then try to find a method that starts with the name (for API cache methods with signatures)
+                  for (const [memberName, memberType] of members) {
+                    if (memberName.startsWith(o.id! + '(')) {
+                      foundMember = memberType;
+                      break;
+                    }
+                  }
+                }
+              }
+              
+              if (!foundMember) {
                 // Only emit diagnostic when the missing member is the current dot's property
                 if (o.id === prop.image) {
                   if (process.env.DEBUG_SEM === 'true') {
@@ -88,7 +106,7 @@ export function validateStructMembers(cst: AnyCstNode, structMembers: Map<string
                 }
                 break;
               }
-              currentType = members.get(o.id!);
+              currentType = foundMember;
             }
           }
         }

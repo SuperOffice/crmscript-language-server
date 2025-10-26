@@ -5,6 +5,7 @@
 
 import * as fs from 'fs';
 import * as yaml from 'js-yaml';
+import { logger } from './logger.js';
 
 /**
  * API method definition from YAML
@@ -187,7 +188,13 @@ export class ApiReferenceCache {
         throw new Error('Invalid method: "parameters" must be an array');
       }
       for (const paramData of methodData.parameters) {
-        parameters.push(this.parseParameter(paramData));
+        try {
+          parameters.push(this.parseParameter(paramData));
+        } catch (err) {
+          // Skip invalid parameters but continue processing the method
+          const errorMessage = err instanceof Error ? err.message : String(err);
+          logger.debug(`Skipping invalid parameter in method ${methodData.name}: ${errorMessage}`);
+        }
       }
     }
 

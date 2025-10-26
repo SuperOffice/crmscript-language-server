@@ -36,7 +36,7 @@ export class ConfigError extends Error {
  * Default configuration values
  */
 export const defaultConfig: ServerConfig = {
-  apiYamlPath: '',
+  apiYamlPath: 'assets/api-reference.yaml',
   diagnosticsEnabled: true,
   loggingLevel: 'info',
   maxOpenDocuments: 100,

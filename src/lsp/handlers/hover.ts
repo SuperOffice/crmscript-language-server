@@ -26,17 +26,20 @@ import { SymbolInfo } from '../../semantic/symbols.js';
 import { extractFunctionSignature, formatSignatureForHover } from '../../semantic/signature-extractor.js';
 import { AnyCstNode } from '../../semantic/semantic-diagnostics.js';
 import { IToken } from 'chevrotain';
+import { ApiCacheAdapter } from '../adapters/api-cache-adapter.js';
 
 /**
  * Get hover information at a specific position in a document
  * 
  * @param document - Text document to analyze
  * @param position - Cursor position
+ * @param apiCache - Optional API cache for API method information
  * @returns HoverInfo if symbol found, null otherwise
  */
 export function getHoverInfo(
   document: TextDocument,
-  position: Position
+  position: Position,
+  apiCache?: ApiCacheAdapter
 ): HoverInfo | null {
   try {
     const code = document.getText();
@@ -99,6 +102,16 @@ export function getHoverInfo(
     symbolTable.setCurrentScopeById(originalScopeId);
     
     if (!symbol) {
+      // If no user-defined symbol found, check API cache
+      if (apiCache) {
+        const apiMethod = apiCache.getMethod(symbolName);
+        if (apiMethod) {
+          const hoverContent = generateApiMethodHover(apiMethod);
+          const hoverRange = tokenToRange(tokenAtPosition, code);
+          return createMarkdownHoverInfo(hoverContent, hoverRange);
+        }
+      }
+      
       return null;
     }
 
@@ -186,6 +199,50 @@ function generateStructHover(symbol: SymbolInfo): string {
   // Format: ```crmscript\nstruct StructName\n```
   // In the future, could include member information
   return `\`\`\`crmscript\nstruct ${structName}\n\`\`\``;
+}
+
+/**
+ * Generate hover content for API methods from YAML
+ */
+function generateApiMethodHover(method: { name: string; namespace: string | null; description: string | null; returnType: string | null; parameters: Array<{ name: string; type: string; description: string | null; optional?: boolean }> }): string {
+  // Build parameter list
+  const params = method.parameters
+    .map(p => {
+      const optionalMarker = p.optional ? '?' : '';
+      return `${p.type} ${p.name}${optionalMarker}`;
+    })
+    .join(', ');
+  
+  // Build signature
+  const returnType = method.returnType || 'void';
+  const signature = `${returnType} ${method.name}(${params})`;
+  
+  // Build full hover content
+  let content = `\`\`\`crmscript\n${signature}\n\`\`\``;
+  
+  // Add namespace if not Void (global)
+  if (method.namespace && method.namespace !== 'Void') {
+    content += `\n\n**Namespace:** \`${method.namespace}\``;
+  }
+  
+  // Add description
+  if (method.description) {
+    content += `\n\n${method.description}`;
+  }
+  
+  // Add parameter descriptions if available
+  if (method.parameters.length > 0) {
+    const paramsWithDesc = method.parameters.filter(p => p.description);
+    if (paramsWithDesc.length > 0) {
+      content += '\n\n**Parameters:**\n';
+      for (const param of paramsWithDesc) {
+        const optionalMarker = param.optional ? ' _(optional)_' : '';
+        content += `\n- \`${param.name}\`${optionalMarker}: ${param.description}`;
+      }
+    }
+  }
+  
+  return content;
 }
 
 /**

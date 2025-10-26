@@ -14,6 +14,7 @@ import {
   CompletionItem,
   CompletionParams,
   Hover,
+  HoverParams,
   Location,
   DocumentSymbol,
   Diagnostic,
@@ -37,6 +38,7 @@ import { createDidChangeConfigurationHandler } from './handlers/did-change-confi
 import { findCompletions } from './handlers/completion.js';
 import { resolveCompletionItem } from './handlers/completion-resolve.js';
 import { getSemanticTokens } from './handlers/semantic-tokens.js';
+import { getHoverInfo } from './handlers/hover.js';
 import { ApiCacheAdapter } from './adapters/api-cache-adapter.js';
 
 /**
@@ -199,28 +201,72 @@ export class CRMScriptLanguageServer {
    * Initialized notification handler
    * Called after client receives initialize response
    */
-  private onInitialized(): void {
+  private async onInitialized(): Promise<void> {
     this.initialized = true;
     
     logger.info('Server initialized', {
       operation: 'initialized',
     });
 
-    // Load API reference cache if configured
-    const apiPath = this.config.get('apiYamlPath');
-    if (apiPath && apiPath.trim() !== '') {
-      const success = this.apiCache.load(apiPath);
-      if (success) {
-        logger.info('API reference loaded', {
+    // Request configuration from client
+    try {
+      const config = await this.connection.workspace.getConfiguration('crmscript');
+      logger.info('Configuration received from client', {
+        operation: 'getConfiguration',
+        config,
+      });
+
+      // Update configuration
+      const changedKeys = this.config.updateConfig({
+        apiYamlPath: config.apiYamlPath,
+        diagnosticsEnabled: config.diagnostics?.enabled,
+        loggingLevel: config.logging?.level,
+      });
+
+      logger.info('Configuration applied', {
+        operation: 'configUpdate',
+        changedKeys,
+      });
+
+      // Load API reference cache if configured
+      const apiPath = this.config.get('apiYamlPath');
+      
+      logger.info('API cache configuration', {
+        operation: 'apiCache',
+        configuredPath: apiPath,
+        workingDirectory: process.cwd(),
+      });
+      
+      if (apiPath && apiPath.trim() !== '') {
+        logger.info('Loading API reference', {
           operation: 'apiCache',
-          methodCount: this.apiCache.methods.size,
+          path: apiPath,
         });
+
+        const success = this.apiCache.load(apiPath);
+        if (success) {
+          logger.info('API reference loaded successfully', {
+            operation: 'apiCache',
+            methodCount: this.apiCache.methods.size,
+            namespaceCount: this.apiCache.namespaces.size,
+          });
+        } else {
+          logger.error('API reference load failed', {
+            operation: 'apiCache',
+            error: this.apiCache.loadError?.message,
+            path: apiPath,
+          });
+        }
       } else {
-        logger.error('API reference load failed', {
+        logger.warn('No API YAML path configured', {
           operation: 'apiCache',
-          error: this.apiCache.loadError?.message,
         });
       }
+    } catch (error) {
+      logger.error('Failed to get configuration from client', {
+        operation: 'getConfiguration',
+        error: error instanceof Error ? error.message : String(error),
+      });
     }
   }
 
@@ -260,7 +306,7 @@ export class CRMScriptLanguageServer {
     if (changedRange) {
       logger.debug('Changed range detected for incremental parse', { operation: 'incremental-parse', changedRange });
     }
-    return computeDiagnostics(text, changedRange);
+    return computeDiagnostics(text, changedRange, 2, this.apiCacheAdapter);
   }
 
   /**
@@ -301,13 +347,22 @@ export class CRMScriptLanguageServer {
   /**
    * Hover handler (placeholder)
    */
-  private onHover(): Hover | null {
-    // Placeholder
+  private onHover(params: HoverParams): Hover | null {
+    const document = this.documents.get(params.textDocument.uri);
+    if (!document) {
+      return null;
+    }
+    
+    // Get hover information with API cache support
+    const hoverInfo = getHoverInfo(document, params.position, this.apiCacheAdapter);
+    
+    if (!hoverInfo) {
+      return null;
+    }
+    
     return {
-      contents: {
-        kind: 'markdown',
-        value: 'CRMScript symbol information (implementation pending)',
-      },
+      contents: hoverInfo.contents,
+      range: hoverInfo.range ?? undefined,
     };
   }
 

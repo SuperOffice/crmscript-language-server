@@ -6,6 +6,7 @@ import { SymbolTable } from './symbols';
 import { validateStructMembers } from './validators/struct-validator';
 import { validateTypes } from './validators/type-validator';
 import { validateNesting } from './validators/nesting-validator';
+import { ApiCacheAdapter } from '../lsp/adapters/api-cache-adapter';
 
 // Walk CST nodes to gather declarations and references
 function walkCst(node: AnyCstNode | undefined, enter?: (n: AnyCstNode) => void, exit?: (n: AnyCstNode) => void): void {
@@ -31,7 +32,7 @@ function isIToken(x: unknown): x is IToken {
   return !!x && typeof x === 'object' && 'image' in (x as Record<string, unknown>);
 }
 
-export function computeSemanticDiagnostics(cst: AnyCstNode): Diagnostic[] {
+export function computeSemanticDiagnostics(cst: AnyCstNode, apiCache?: ApiCacheAdapter): Diagnostic[] {
   const diagnostics: Diagnostic[] = [];
   const table = new SymbolTable();
   // Map struct name -> map of member name -> type
@@ -270,6 +271,30 @@ export function computeSemanticDiagnostics(cst: AnyCstNode): Diagnostic[] {
   }
 
   // Run struct member validation (currently syntactic/lightweight)
+  // Populate struct members with built-in API types from the API cache
+  if (apiCache && !apiCache.isEmpty()) {
+    const allNamespaces = apiCache.getNamespaces();
+    for (const namespace of allNamespaces) {
+      const methods = apiCache.getMethodsInNamespace(namespace);
+      if (methods.length > 0) {
+        const members = new Map<string, string | undefined>();
+        
+        for (const method of methods) {
+          // Store method name -> return type for struct member access validation
+          members.set(method.name, method.returnType || 'Void');
+        }
+        
+        // Add built-in type to struct members map
+        structMembers.set(namespace, members);
+        
+        if (process.env.DEBUG_SEM === 'true') {
+          // eslint-disable-next-line no-console
+          console.log(`[API Cache] Added built-in type '${namespace}' with ${members.size} methods:`, Array.from(members.keys()));
+        }
+      }
+    }
+  }
+
   if (process.env.DEBUG_SEM === 'true') {
     // eslint-disable-next-line no-console
     console.log('structMembers map:', JSON.stringify(Array.from(structMembers.entries()).map(([k, m]) => [k, Array.from(m.entries())])));

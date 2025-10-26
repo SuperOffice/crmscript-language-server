@@ -1,7 +1,6 @@
 {
   "name": "crmscript-language-server",
   "version": "0.1.0",
-  "type": "module",
   "private": true,
   "license": "MIT",
   "scripts": {
@@ -14,7 +13,7 @@
     "bench": "npm run build && node dist/src/bench/diagnostics-bench.js",
     "lint": "eslint --ext .ts src",
     "type-check": "tsc --noEmit",
-    "start": "node dist/lsp/server.js"
+    "start": "node dist/src/lsp/server.js"
   },
   "dependencies": {
     "chevrotain": "^10.5.0",

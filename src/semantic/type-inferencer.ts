@@ -39,6 +39,12 @@ export function inferExpressionType(
     return null;
   }
 
+  // Check if this node contains literal tokens directly
+  const literalType = inferFromTokens(node);
+  if (literalType) {
+    return literalType;
+  }
+
   // Infer from literal node names directly
   if (node.name === 'IntegerLiteral') {
     return { type: 'Integer', isBuiltIn: true, confidence: 'certain' };
@@ -48,6 +54,11 @@ export function inferExpressionType(
   }
   if (node.name === 'True' || node.name === 'False') {
     return { type: 'Bool', isBuiltIn: true, confidence: 'certain' };
+  }
+
+  // Infer from primary expression (handles literals at any nesting level)
+  if (node.name === 'primaryExpression') {
+    return inferFromPrimaryExpression(node, symbolTable);
   }
 
   // Infer from literal
@@ -86,7 +97,85 @@ export function inferExpressionType(
     return inferStructInstantiationType(node);
   }
 
+  // For expression nodes, try to infer from first child
+  if (node.name && node.name.includes('Expression')) {
+    const children = node.children;
+    if (children) {
+      for (const key in children) {
+        if (Array.isArray(children[key]) && children[key].length > 0) {
+          const childResult = inferExpressionType(children[key][0] as CstNode, symbolTable);
+          if (childResult) {
+            return childResult;
+          }
+        }
+      }
+    }
+  }
+
   // Cannot infer type for this node
+  return null;
+}
+
+/**
+ * Infer type from tokens within a node
+ */
+function inferFromTokens(node: CstNode): InferredType | null {
+  if (!node.children) {
+    return null;
+  }
+
+  // Check for boolean literals
+  if (node.children.True) {
+    return { type: 'Bool', isBuiltIn: true, confidence: 'certain' };
+  }
+  if (node.children.False) {
+    return { type: 'Bool', isBuiltIn: true, confidence: 'certain' };
+  }
+
+  // Check for number literals
+  if (node.children.NumberLiteral) {
+    const numberToken = node.children.NumberLiteral[0] as { image?: string } | undefined;
+    if (numberToken?.image?.includes('.')) {
+      return { type: 'Float', isBuiltIn: true, confidence: 'certain' };
+    } else {
+      return { type: 'Integer', isBuiltIn: true, confidence: 'certain' };
+    }
+  }
+
+  // Check for integer literals
+  if (node.children.IntegerLiteral) {
+    return { type: 'Integer', isBuiltIn: true, confidence: 'certain' };
+  }
+
+  // Check for string literals
+  if (node.children.StringLiteral) {
+    return { type: 'String', isBuiltIn: true, confidence: 'certain' };
+  }
+
+  return null;
+}
+
+/**
+ * Infer type from primary expression
+ */
+function inferFromPrimaryExpression(node: CstNode, symbolTable: SymbolTable): InferredType | null {
+  // First check for direct tokens
+  const tokenType = inferFromTokens(node);
+  if (tokenType) {
+    return tokenType;
+  }
+
+  // Check for identifier
+  if (node.children?.Identifier) {
+    return inferIdentifierType(node, symbolTable);
+  }
+
+  // Check for parenthesized expression
+  if (node.children?.LParen) {
+    const inner = node.children.expression?.[0] as CstNode | undefined;
+    return inferExpressionType(inner, symbolTable);
+  }
+
   return null;
 }
 

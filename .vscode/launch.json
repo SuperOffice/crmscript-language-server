@@ -11,9 +11,9 @@
       ],
       "outFiles": [
         "${workspaceFolder}/vscode-extension/out/**/*.js",
-        "${workspaceFolder}/dist/**/*.js"
+        "${workspaceFolder}/dist/src/**/*.js"
       ],
-      "preLaunchTask": "npm: build"
+      "preLaunchTask": "Build All"
     },
     {
       "name": "Attach to Language Server",
@@ -21,7 +21,9 @@
       "request": "attach",
       "port": 6009,
       "restart": true,
-      "outFiles": ["${workspaceFolder}/dist/**/*.js"]
+      "skipFiles": ["<node_internals>/**"],
+      "sourceMaps": true,
+      "outFiles": ["${workspaceFolder}/dist/src/**/*.js"]
     },
     {
       "type": "node",
