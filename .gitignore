@@ -28,8 +28,8 @@ coverage/
 
 # IDE (keep vscode-extension/ but ignore personal settings)
 .vscode/settings.json
-.vscode/launch.json
-.vscode/tasks.json
+#.vscode/launch.json
+#.vscode/tasks.json
 .idea/
 *.swp
 *.swo
