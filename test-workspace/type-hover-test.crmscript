@@ -1,0 +1,9 @@
+// Test file for type hover functionality
+// Hover over the type names below to see if tooltips appear
+
+String name = "hello world";
+Integer count = 42;
+Array items;
+Bool isValid = true;
+DateTime now;
+Float rate = 3.14;

@@ -3,13 +3,14 @@ import type { AnyCstNode } from '../semantic-diagnostics';
 import { SymbolTable } from '../symbols';
 import { inferExpressionType } from '../type-inferencer';
 import { CstNode } from '../../parser/cst-node';
+import type { ApiCacheAdapter } from '../../lsp/adapters/api-cache-adapter';
 
 
-function exprType(node: AnyCstNode | undefined, table: SymbolTable, structMembers?: Map<string, Map<string, string | undefined>>): string | undefined {
+function exprType(node: AnyCstNode | undefined, table: SymbolTable, structMembers?: Map<string, Map<string, string | undefined>>, apiCache?: ApiCacheAdapter): string | undefined {
   if (!node) return undefined;
 
   // Use the type inferencer first, as it handles literals correctly
-  const inferredType = inferExpressionType(node as CstNode, table);
+  const inferredType = inferExpressionType(node as CstNode, table, apiCache);
   if (inferredType) {
     return inferredType.type;
   }
@@ -111,7 +112,7 @@ function exprType(node: AnyCstNode | undefined, table: SymbolTable, structMember
   if (node.children) {
     for (const k of Object.keys(node.children)) {
       for (const ch of node.children[k]) {
-        const t = exprType(ch as AnyCstNode, table, structMembers);
+        const t = exprType(ch as AnyCstNode, table, structMembers, apiCache);
         if (t) types.add(t);
       }
     }
@@ -163,7 +164,7 @@ function typesCompatible(expected: string | undefined, actual: string | undefine
   return expected === actual;
 }
 
-export function validateTypes(cst: AnyCstNode, table: SymbolTable, structMembers?: Map<string, Map<string, string | undefined>>): Diagnostic[] {
+export function validateTypes(cst: AnyCstNode, table: SymbolTable, structMembers?: Map<string, Map<string, string | undefined>>, apiCache?: ApiCacheAdapter): Diagnostic[] {
   const diags: Diagnostic[] = [];
 
   function walk(node?: AnyCstNode): void {
@@ -183,7 +184,7 @@ export function validateTypes(cst: AnyCstNode, table: SymbolTable, structMembers
       const init = node.children?.returnable?.[0] as AnyCstNode | undefined;
       if (idTok && typeNode && init) {
         const declared = Array.isArray(typeNode.children?.Identifier) && typeNode.children.Identifier[0] ? (typeNode.children.Identifier[0] as { image?: string }).image : undefined;
-  const actual = exprType(init, table, structMembers);
+  const actual = exprType(init, table, structMembers, apiCache);
         if (!typesCompatible(declared, actual)) {
           diags.push({
             range: {
@@ -208,7 +209,7 @@ export function validateTypes(cst: AnyCstNode, table: SymbolTable, structMembers
       if (p) {
         const typeNode = p.children?.type?.[0] as AnyCstNode | undefined;
         const expected = typeNode && Array.isArray(typeNode.children?.Identifier) && typeNode.children.Identifier[0] ? (typeNode.children.Identifier[0] as { image?: string }).image : undefined;
-  const actual = exprType(ret, table, structMembers);
+  const actual = exprType(ret, table, structMembers, apiCache);
         if (!typesCompatible(expected, actual)) {
           const tok = (ret?.children?.Identifier?.[0] || ret?.children?.NumberLiteral?.[0] || ret?.children?.StringLiteral?.[0]) as { startLine?: number; startColumn?: number; endLine?: number; endColumn?: number } | undefined;
           diags.push({
@@ -232,9 +233,37 @@ export function validateTypes(cst: AnyCstNode, table: SymbolTable, structMembers
       if (idTok && rhs) {
         const name = idTok.image;
         if (typeof name !== 'string') return;
-        const sym = table.resolve(name);
-        const expected = sym?.type;
-  const actual = exprType(rhs, table, structMembers);
+        
+        // Check if this is a dot assignment (inside dotStatement)
+        const parent = (node as AnyCstNode & { __parent?: AnyCstNode }).__parent;
+        const isDotAssignment = parent && parent.name === 'dotStatement';
+        
+        let expected: string | undefined;
+        
+        if (isDotAssignment) {
+          // Handle dot assignment like emp.age = 25
+          // Find the object variable from the sibling variableOrFunctionCall in the primaryExpression
+          const primaryExpr = (parent as AnyCstNode & { __parent?: AnyCstNode }).__parent;
+          const objVarCall = primaryExpr?.children?.variableOrFunctionCall?.[0] as AnyCstNode | undefined;
+          const objIdTok = objVarCall?.children?.Identifier?.[0] as unknown as { image?: string } | undefined;
+          
+          if (objIdTok && typeof objIdTok.image === 'string') {
+            const objName = objIdTok.image;
+            const objSym = table.resolve(objName);
+            const objType = objSym?.type;
+            
+            if (objType && structMembers && structMembers.has(objType)) {
+              const members = structMembers.get(objType);
+              expected = members?.get(name);
+            }
+          }
+        } else {
+          // Handle regular assignment like age = 25
+          const sym = table.resolve(name);
+          expected = sym?.type;
+        }
+        
+        const actual = exprType(rhs, table, structMembers, apiCache);
         if (!typesCompatible(expected, actual)) {
           diags.push({
             range: {

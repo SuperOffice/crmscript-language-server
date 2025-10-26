@@ -101,30 +101,45 @@ export function computeSemanticDiagnostics(cst: AnyCstNode, apiCache?: ApiCacheA
         }
       }
       if (n.name === 'variableDeclaration') {
-        // Find identifier token in children
-        const idTokens = n.children?.Identifier;
-        if (Array.isArray(idTokens) && idTokens[0] && isIToken(idTokens[0])) {
-          const tok = idTokens[0] as IToken;
-          const name = tok.image;
-          // Determine type if present
-          const typeNode = n.children?.type?.[0] as AnyCstNode | undefined;
-          const typeName = getTypeName(typeNode);
-          const res = table.define(name, 'variable', typeName);
-          if (!res.ok) {
-            diagnostics.push({
-              range: {
-                start: { line: (tok.startLine ?? 1) - 1, character: (tok.startColumn ?? 1) - 1 },
-                end: { line: (tok.endLine ?? 1) - 1, character: (tok.endColumn ?? 1) },
-              },
-              message: `Duplicate declaration of '${name}'`,
-              severity: DiagnosticSeverity.Error,
-              source: 'crmscript',
-              code: 'CRMSCRIPT_E101',
-            });
+        // Check if this variable declaration is inside a struct definition
+        // by walking up the parent chain to see if we encounter a structDefinition
+        let isInStruct = false;
+        let parent = (n as AnyCstNode & { __parent?: AnyCstNode }).__parent;
+        while (parent) {
+          if (parent.name === 'structDefinition') {
+            isInStruct = true;
+            break;
           }
-          // Track declared variable for unused detection
-          if (res.ok) {
-            declaredVars.set(`${res.info.name}@${res.info.scopeId}`, { tok, used: false });
+          parent = (parent as AnyCstNode & { __parent?: AnyCstNode }).__parent;
+        }
+        
+        // Skip variable declarations inside struct definitions - they're handled separately
+        if (!isInStruct) {
+          // Find identifier token in children
+          const idTokens = n.children?.Identifier;
+          if (Array.isArray(idTokens) && idTokens[0] && isIToken(idTokens[0])) {
+            const tok = idTokens[0] as IToken;
+            const name = tok.image;
+            // Determine type if present
+            const typeNode = n.children?.type?.[0] as AnyCstNode | undefined;
+            const typeName = getTypeName(typeNode);
+            const res = table.define(name, 'variable', typeName);
+            if (!res.ok) {
+              diagnostics.push({
+                range: {
+                  start: { line: (tok.startLine ?? 1) - 1, character: (tok.startColumn ?? 1) - 1 },
+                  end: { line: (tok.endLine ?? 1) - 1, character: (tok.endColumn ?? 1) },
+                },
+                message: `Duplicate declaration of '${name}'`,
+                severity: DiagnosticSeverity.Error,
+                source: 'crmscript',
+                code: 'CRMSCRIPT_E101',
+              });
+            }
+            // Track declared variable for unused detection
+            if (res.ok) {
+              declaredVars.set(`${res.info.name}@${res.info.scopeId}`, { tok, used: false });
+            }
           }
         }
       }
@@ -193,26 +208,39 @@ export function computeSemanticDiagnostics(cst: AnyCstNode, apiCache?: ApiCacheA
         const lparen = n.children?.LParen;
         if (!lparen) {
           const name = tok.image;
-          // Determine current scope by walking ancestor nodes to find enclosing functionDefinition
-          // (Simpler approach: rely on table.resolve which uses current scope; to be safe ensure we set current scope when entering functionDefinition nodes)
-          const resolved = table.resolve(name);
-          if (!resolved) {
-            diagnostics.push({
-              range: {
-                start: { line: (tok.startLine ?? 1) - 1, character: (tok.startColumn ?? 1) - 1 },
-                end: { line: (tok.endLine ?? 1) - 1, character: (tok.endColumn ?? 1) },
-              },
-              message: `Undefined variable '${name}'`,
-              severity: DiagnosticSeverity.Error,
-              source: 'crmscript',
-              code: 'CRMSCRIPT_E100',
-            });
+          
+          // Check if this variableOrFunctionCall is part of a dot statement
+          // by checking if its parent is a dotStatement
+          let isPartOfDotStatement = false;
+          const parent = (n as AnyCstNode & { __parent?: AnyCstNode }).__parent;
+          if (parent && parent.name === 'dotStatement') {
+            isPartOfDotStatement = true;
           }
-          // Mark variable as used if present
-          if (resolved) {
-            const key = `${resolved.name}@${resolved.scopeId}`;
-            const rec = declaredVars.get(key);
-            if (rec) rec.used = true;
+          
+          // Only report undefined variable if it's not part of a dot statement
+          // (dot statement property names are validated separately in struct validator)
+          if (!isPartOfDotStatement) {
+            // Determine current scope by walking ancestor nodes to find enclosing functionDefinition
+            // (Simpler approach: rely on table.resolve which uses current scope; to be safe ensure we set current scope when entering functionDefinition nodes)
+            const varResolved = table.resolve(name);
+            if (!varResolved) {
+              diagnostics.push({
+                range: {
+                  start: { line: (tok.startLine ?? 1) - 1, character: (tok.startColumn ?? 1) - 1 },
+                  end: { line: (tok.endLine ?? 1) - 1, character: (tok.endColumn ?? 1) },
+                },
+                message: `Undefined variable '${name}'`,
+                severity: DiagnosticSeverity.Error,
+                source: 'crmscript',
+                code: 'CRMSCRIPT_E100',
+              });
+            }
+            // Mark variable as used if present
+            if (varResolved) {
+              const key = `${varResolved.name}@${varResolved.scopeId}`;
+              const rec = declaredVars.get(key);
+              if (rec) rec.used = true;
+            }
           }
         }
         else {
@@ -303,7 +331,7 @@ export function computeSemanticDiagnostics(cst: AnyCstNode, apiCache?: ApiCacheA
   diagnostics.push(...structDiags);
 
   // Run type mismatch validator
-  const typeDiags = validateTypes(cst, table, structMembers);
+  const typeDiags = validateTypes(cst, table, structMembers, apiCache);
   diagnostics.push(...typeDiags);
 
   // Run nesting depth validator

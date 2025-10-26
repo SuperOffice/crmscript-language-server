@@ -1,19 +1,14 @@
 /**
  * API Cache Adapter
  * 
- * Bridges utils.ApiReferenceCache (YAML loader with .methods Map)
- * and entities.ApiReferenceCache interface (query methods).
+ * Bridges utils.ApiReferenceCache (DocFX-style YAML loader with types & members)
+ * and entities.ApiReferenceCache interface (legacy query methods).
  * 
- * This adapter resolves the conflict between two incompatible implementations:
- * - src/utils/api-cache.ts: YAML loader with Map<string, ApiMethod>
- * - src/lsp/entities/api-method.ts: Query interface with getAllMethods()
- * 
- * Handlers expect entities.ApiReferenceCache interface.
- * Server has utils.ApiReferenceCache instance.
- * Adapter wraps utils instance to provide entities interface.
+ * This adapter wraps the new type-based cache to provide the old method-based interface
+ * for backward compatibility with existing handlers and IntelliSense.
  */
 
-import { ApiReferenceCache as UtilsApiCache, ApiMethod as UtilsApiMethod, ApiParameter as UtilsApiParameter } from '../../utils/api-cache.js';
+import { ApiReferenceCache as UtilsApiCache, ApiType, ApiMember, ApiParameter as UtilsApiParameter } from '../../utils/api-cache.js';
 import { ApiReferenceCache as EntityApiCache, ApiMethod as EntityApiMethod, ApiParameter as EntityApiParameter } from '../entities/api-method.js';
 
 /**
@@ -42,57 +37,78 @@ export class ApiCacheAdapter extends EntityApiCache {
       name: param.name,
       type: param.type,
       required: !param.optional, // Convert optional to required
-      description: param.description || null,
+      description: '', // No description in new format
     };
   }
 
   /**
-   * Convert utils.ApiMethod to entities.ApiMethod
+   * Convert utils.ApiMember to entities.ApiMethod
    */
-  private convertMethod(method: UtilsApiMethod): EntityApiMethod {
+  private convertMember(member: ApiMember): EntityApiMethod {
+    // Parse parameters from syntax if available
+    const parameters = this.utilsCache.parseParametersFromSyntax(member.syntax?.content)
+      .map(p => this.convertParameter(p));
+
     return {
-      name: method.name,
-      namespace: method.namespace || null,
-      parameters: method.parameters.map(p => this.convertParameter(p)),
-      returnType: method.returnType || null,
-      description: method.description || null,
-      example: null, // Utils cache doesn't store examples
-      deprecated: false, // Utils cache doesn't track deprecation
+      name: member.name,
+      namespace: member.parent || null,
+      parameters,
+      returnType: member.syntax?.return || null,
+      description: member.summary || null,
+      example: member.example?.join('\n') || null,
+      deprecated: false, // Not tracked in new format
       source: this.utilsCache.yamlPath || 'api-reference.yaml',
     };
   }
 
   /**
-   * Get all API methods
+   * Get all API methods (from all types)
    * Overrides EntityApiCache.getAllMethods()
    */
   override getAllMethods(): EntityApiMethod[] {
-    return Array.from(this.utilsCache.methods.values())
-      .map(method => this.convertMethod(method));
+    const methods: EntityApiMethod[] = [];
+    
+    // Convert all members that are methods
+    for (const member of this.utilsCache.members.values()) {
+      if (member.type === 'Method' || member.type === 'Property') {
+        methods.push(this.convertMember(member));
+      }
+    }
+    
+    return methods;
   }
 
   /**
-   * Get method by name (supports "name" or "namespace.name")
+   * Get method by name (supports "name" or "Type.name")
    * Overrides EntityApiCache.getMethod()
    */
   override getMethod(name: string): EntityApiMethod | undefined {
-    // Try direct lookup
-    const method = this.utilsCache.getMethod(name);
-    if (method) {
-      return this.convertMethod(method);
+    // Try direct lookup by member UID
+    const member = this.utilsCache.getMember(name);
+    if (member && (member.type === 'Method' || member.type === 'Property')) {
+      return this.convertMember(member);
     }
 
-    // If name contains dot, try splitting into namespace.name
+    // If name contains dot, try as Type.method format
     const dotIndex = name.indexOf('.');
     if (dotIndex > 0) {
-      const namespace = name.substring(0, dotIndex);
+      const typeName = name.substring(0, dotIndex);
       const methodName = name.substring(dotIndex + 1);
       
-      // Search methods in namespace
-      const namespaceMethods = this.utilsCache.getNamespaceMethods(namespace);
-      const found = namespaceMethods.find(m => m.name === methodName);
+      // Search methods in type
+      const typeMembers = this.utilsCache.getTypeMembers(typeName);
+      const found = typeMembers.find(m => 
+        m.name === methodName && (m.type === 'Method' || m.type === 'Property')
+      );
       if (found) {
-        return this.convertMethod(found);
+        return this.convertMember(found);
+      }
+    }
+
+    // Try searching all members by name only
+    for (const member of this.utilsCache.members.values()) {
+      if (member.name === name && (member.type === 'Method' || member.type === 'Property')) {
+        return this.convertMember(member);
       }
     }
 
@@ -105,21 +121,26 @@ export class ApiCacheAdapter extends EntityApiCache {
    */
   override getMethodsInNamespace(namespace: string | null): EntityApiMethod[] {
     if (namespace === null) {
-      // Global methods have empty namespace in utils cache
-      return this.getAllMethods()
-        .filter(method => !method.namespace);
+      // Global methods from "methods" container
+      const globalMembers = this.utilsCache.getTypeMembers('methods');
+      return globalMembers
+        .filter(m => m.type === 'Method' || m.type === 'Property')
+        .map(m => this.convertMember(m));
     }
 
-    return this.utilsCache.getNamespaceMethods(namespace)
-      .map(method => this.convertMethod(method));
+    // Get methods from specific type
+    const typeMembers = this.utilsCache.getTypeMembers(namespace);
+    return typeMembers
+      .filter(m => m.type === 'Method' || m.type === 'Property')
+      .map(m => this.convertMember(m));
   }
 
   /**
-   * Get all namespace names
+   * Get all namespace names (type names)
    * Overrides EntityApiCache.getNamespaces()
    */
   override getNamespaces(): string[] {
-    return this.utilsCache.getNamespaces();
+    return this.utilsCache.getTypeUids();
   }
 
   /**
@@ -141,7 +162,7 @@ export class ApiCacheAdapter extends EntityApiCache {
    * Overrides EntityApiCache.isEmpty()
    */
   override isEmpty(): boolean {
-    return !this.utilsCache.hasAnyMethods();
+    return !this.utilsCache.hasAnyData();
   }
 
   /**
@@ -191,5 +212,29 @@ export class ApiCacheAdapter extends EntityApiCache {
    */
   override setError(_error: Error): void {
     throw new Error('ApiCacheAdapter.setError() is not supported - errors are managed by the wrapped utils cache');
+  }
+
+  /**
+   * NEW: Get type definition by name
+   * For IntelliSense support
+   */
+  getType(uid: string): ApiType | undefined {
+    return this.utilsCache.getType(uid);
+  }
+
+  /**
+   * NEW: Get all members for a type (for IntelliSense dot completion)
+   * For IntelliSense support
+   */
+  getTypeMembers(typeUid: string): readonly ApiMember[] {
+    return this.utilsCache.getTypeMembers(typeUid);
+  }
+
+  /**
+   * NEW: Get member by UID
+   * For IntelliSense support
+   */
+  getMember(uid: string): ApiMember | undefined {
+    return this.utilsCache.getMember(uid);
   }
 }

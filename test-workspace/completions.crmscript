@@ -29,7 +29,7 @@ String greet(String firstName, String lastName) {
 // Test struct member completion
 struct Contact {
   String name;
-  String email;
+  String email;  
   Integer phone;
 };
 
@@ -44,6 +44,8 @@ foreach(Contact c in contacts) {
 
 // Test built-in type completions
 Vector items;
+items.
+
 // Type 'items.' and IntelliSense should show Vector methods: pushBack, get, size, etc.
 // items.
 
@@ -51,12 +53,16 @@ Map data;
 // Type 'data.' and IntelliSense should show Map methods: insert, get, exists, etc.
 // data.
 
+// Test global API functions - type 'dec' and should suggest decodeBase64, decodeDBValue, etc.
+String content = getCgiContent();
+
 // Test API methods from YAML
 DateTime now;
 // Type 'now.' and IntelliSense should show DateTime methods: toString, addDays, etc.
 // now.
 
 String text = "Hello";
+
 // Type 'text.' and IntelliSense should show String methods: length, toUpper, substring, etc.
 // text.
 

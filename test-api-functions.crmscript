@@ -1,0 +1,7 @@
+// Test the three API function calls that were failing
+Map m = getCgiVariables();
+DateTime dt = DateTime();
+dt.addDay(1);
+
+ArchiveAgent aa = ArchiveAgent();
+aa.CalculateDays("2023-01-01", "2023-01-02");

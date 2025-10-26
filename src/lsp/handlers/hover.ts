@@ -22,7 +22,7 @@ import { CRMLexer } from '../../parser/tokens.js';
 import { parse } from '../../parser/parser.js';
 import { buildSymbolTable } from '../../semantic/scope-builder.js';
 import { resolveSymbol } from '../../semantic/symbol-resolver.js';
-import { SymbolInfo } from '../../semantic/symbols.js';
+import { SymbolInfo, SymbolTable } from '../../semantic/symbols.js';
 import { extractFunctionSignature, formatSignatureForHover } from '../../semantic/signature-extractor.js';
 import { AnyCstNode } from '../../semantic/semantic-diagnostics.js';
 import { IToken } from 'chevrotain';
@@ -68,6 +68,18 @@ export function getHoverInfo(
     // Skip keywords - they don't have user-defined hover info
     if (isKeyword(tokenAtPosition.tokenType.name)) {
       return null;
+    }
+
+    // 5. Check for member access (object.method)
+    const memberAccessInfo = detectMemberAccess(lexResult.tokens, tokenAtPosition, symbolTable, apiCache);
+    if (memberAccessInfo) {
+      return memberAccessInfo;
+    }
+
+    // 6. Check for type hover (e.g., hovering over "String", "Array", etc.)
+    const typeHoverInfo = detectTypeHover(tokenAtPosition, apiCache);
+    if (typeHoverInfo) {
+      return typeHoverInfo;
     }
 
     // 5. Resolve symbol
@@ -375,4 +387,203 @@ function isKeyword(tokenTypeName: string): boolean {
   ]);
 
   return keywords.has(tokenTypeName);
+}
+
+/**
+ * Detect member access pattern (object.method) and provide hover info
+ * @param tokens All tokens in the document
+ * @param currentToken Token at cursor position
+ * @param symbolTable Symbol table for variable type resolution
+ * @param apiCache API cache for method lookup
+ * @returns HoverInfo if member access detected and resolved, null otherwise
+ */
+function detectMemberAccess(
+  tokens: IToken[],
+  currentToken: IToken,
+  symbolTable: SymbolTable,
+  apiCache?: ApiCacheAdapter
+): HoverInfo | null {
+  if (!apiCache) {
+    return null;
+  }
+
+  const currentTokenIndex = tokens.indexOf(currentToken);
+  if (currentTokenIndex === -1) {
+    return null;
+  }
+
+  // Look for pattern: identifier (object) . identifier (method)
+  // The cursor could be on the method name
+  if (currentTokenIndex >= 2) {
+    const prevToken = tokens[currentTokenIndex - 1];  // Should be "."
+    const objToken = tokens[currentTokenIndex - 2];   // Should be object name
+    
+    if (prevToken?.tokenType.name === 'Dot' && 
+        objToken?.tokenType.name === 'Identifier' &&
+        currentToken.tokenType.name === 'Identifier') {
+      
+      // This is object.method pattern, cursor on method
+      const objectName = objToken.image;
+      const methodName = currentToken.image;
+      
+      // Resolve object type from symbol table
+      const originalScopeId = symbolTable.getCurrentScopeId();
+      let objectSymbol = resolveSymbol(symbolTable, objectName);
+      
+      // Try other scopes if not found
+      if (!objectSymbol && originalScopeId !== 0) {
+        symbolTable.setCurrentScopeById(0);
+        objectSymbol = resolveSymbol(symbolTable, objectName);
+      }
+      
+      if (!objectSymbol) {
+        for (let scopeId = 0; scopeId < 100; scopeId++) {
+          const scope = symbolTable.getScopeById(scopeId);
+          if (!scope) break;
+          
+          symbolTable.setCurrentScopeById(scopeId);
+          objectSymbol = resolveSymbol(symbolTable, objectName);
+          if (objectSymbol) break;
+        }
+      }
+      
+      // Restore scope
+      symbolTable.setCurrentScopeById(originalScopeId);
+      
+      if (objectSymbol && objectSymbol.type) {
+        // Look for method in the object's type
+        const qualifiedMethodName = `${objectSymbol.type}.${methodName}`;
+        let apiMethod = apiCache.getMethod(qualifiedMethodName);
+        
+        // Also try with parentheses (DocFX format)
+        if (!apiMethod) {
+          apiMethod = apiCache.getMethod(`${objectSymbol.type}.${methodName}()`);
+        }
+        
+        // Try just the method name as fallback
+        if (!apiMethod) {
+          // Get all methods for the type and find matching method name
+          const typeMethods = apiCache.getMethodsInNamespace(objectSymbol.type);
+          const matchingMethod = typeMethods.find(m => m.name === methodName);
+          if (matchingMethod) {
+            apiMethod = matchingMethod;
+          }
+        }
+        
+        if (apiMethod) {
+          const hoverContent = generateApiMethodHover(apiMethod);
+          const hoverRange = tokenToRange(currentToken, tokens.map(t => t.image).join(''));
+          return createMarkdownHoverInfo(hoverContent, hoverRange);
+        }
+      }
+    }
+  }
+  
+  // Check if cursor is on object name before dot
+  if (currentTokenIndex < tokens.length - 2) {
+    const nextToken = tokens[currentTokenIndex + 1];   // Should be "."
+    const methodToken = tokens[currentTokenIndex + 2]; // Should be method name
+    
+    if (nextToken?.tokenType.name === 'Dot' && 
+        methodToken?.tokenType.name === 'Identifier' &&
+        currentToken.tokenType.name === 'Identifier') {
+      
+      // This is object.method pattern, cursor on object - show type info
+      const objectName = currentToken.image;
+      
+      // Resolve object type from symbol table
+      const originalScopeId = symbolTable.getCurrentScopeId();
+      let objectSymbol = resolveSymbol(symbolTable, objectName);
+      
+      // Try other scopes if not found
+      if (!objectSymbol && originalScopeId !== 0) {
+        symbolTable.setCurrentScopeById(0);
+        objectSymbol = resolveSymbol(symbolTable, objectName);
+      }
+      
+      if (!objectSymbol) {
+        for (let scopeId = 0; scopeId < 100; scopeId++) {
+          const scope = symbolTable.getScopeById(scopeId);
+          if (!scope) break;
+          
+          symbolTable.setCurrentScopeById(scopeId);
+          objectSymbol = resolveSymbol(symbolTable, objectName);
+          if (objectSymbol) break;
+        }
+      }
+      
+      // Restore scope
+      symbolTable.setCurrentScopeById(originalScopeId);
+      
+      if (objectSymbol) {
+        // Generate hover content for the variable
+        const hoverContent = generateVariableHover(objectSymbol);
+        const hoverRange = tokenToRange(currentToken, tokens.map(t => t.image).join(''));
+        return createMarkdownHoverInfo(hoverContent, hoverRange);
+      }
+    }
+  }
+  
+  return null;
+}
+
+/**
+ * Detect type hover (hovering over type names like String, Array, etc.)
+ * @param currentToken Token at cursor position
+ * @param apiCache API cache for type lookup
+ * @returns HoverInfo if type found, null otherwise
+ */
+function detectTypeHover(
+  currentToken: IToken,
+  apiCache?: ApiCacheAdapter
+): HoverInfo | null {
+  if (!apiCache) {
+    return null;
+  }
+
+  // Only process identifier tokens that could be type names
+  if (currentToken.tokenType.name !== 'Identifier') {
+    return null;
+  }
+
+  const typeName = currentToken.image;
+  
+  // Look up the type in the API cache
+  const apiType = apiCache.getType(typeName);
+  if (apiType) {
+    const hoverContent = generateTypeHover(apiType);
+    const hoverRange = tokenToRange(currentToken, ''); // Empty source code for now
+    return createMarkdownHoverInfo(hoverContent, hoverRange);
+  }
+
+  return null;
+}
+
+/**
+ * Generate hover content for API types
+ */
+function generateTypeHover(apiType: { uid: string; name: string; type: string; summary?: string; children: string[] }): string {
+  let content = `\`\`\`crmscript\n${apiType.type.toLowerCase()} ${apiType.name}\n\`\`\``;
+
+  // Add summary if available
+  if (apiType.summary && apiType.summary.trim()) {
+    // Clean up the summary - remove HTML tags and normalize whitespace
+    const cleanSummary = apiType.summary
+      .replace(/<[^>]*>/g, '') // Remove HTML tags
+      .replace(/\s+/g, ' ')    // Normalize whitespace
+      .trim();
+    
+    if (cleanSummary) {
+      content += `\n\n${cleanSummary}`;
+    }
+  }
+
+  // Add member count if available
+  if (apiType.children && apiType.children.length > 0) {
+    const memberCount = apiType.children.length;
+    const memberText = memberCount === 1 ? 'member' : 'members';
+    content += `\n\n**${memberCount} ${memberText} available**`;
+  }
+
+  return content;
 }

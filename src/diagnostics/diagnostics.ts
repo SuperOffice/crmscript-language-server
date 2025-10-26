@@ -47,12 +47,13 @@ export function computeDiagnostics(
   // subset cannot be determined.
   const tokens = lexResult.tokens;
   let cst: import('chevrotain').CstNode | undefined;
+  let parseTokens: typeof tokens = tokens; // Declare at function scope
+  
   if (changedRange) {
     // Find tokens overlapping the changed range
     const firstIdx = tokens.findIndex(t => typeof t.startLine === 'number' && (t.startLine - 1) >= changedRange.startLine && (t.startLine - 1) <= changedRange.endLine);
     const lastIdx = tokens.length - 1 - [...tokens].reverse().findIndex(t => typeof t.startLine === 'number' && (t.startLine - 1) >= changedRange.startLine && (t.startLine - 1) <= changedRange.endLine);
-    let parseTokens: typeof tokens = tokens;
-  if (firstIdx >= 0 && lastIdx >= 0 && firstIdx <= lastIdx) {
+    if (firstIdx >= 0 && lastIdx >= 0 && firstIdx <= lastIdx) {
       // Expand to statement boundaries (improved): walk backwards/forwards
       // to nearest statement delimiter; also apply context lines expansion
       let start = firstIdx;
@@ -146,13 +147,35 @@ export function computeDiagnostics(
   // Compute semantic diagnostics from parser CST (if available)
   const cstRoot = cst;
   if (cstRoot) {
-    // cstRoot is a Chevrotain CstNode - the semantic diagnostics helper accepts AnyCstNode
-    const semanticDiags = computeSemanticDiagnostics(cstRoot as unknown as AnyCstNode, apiCache);
-    diagnostics.push(...(semanticDiags.filter(d => {
-      if (!changedRange) return true;
-      const line = Number(d.range?.start?.line ?? 0);
-      return line >= changedRange.startLine && line <= changedRange.endLine;
-    })));
+    // CRITICAL FIX: Semantic analysis requires full document context
+    // If we're doing incremental parsing, we must use full CST for semantic analysis
+    let semanticCst = cstRoot;
+    
+    if (changedRange && parseTokens !== tokens) {
+      // We did incremental parsing for syntax errors, but semantic analysis needs full context
+      try {
+        semanticCst = parse(tokens as unknown as IToken[]);
+      } catch {
+        // If full parse fails, keep the partial CST but mark semantic diagnostics as potentially incomplete
+        semanticCst = cstRoot;
+      }
+    }
+    
+    // Compute semantic diagnostics for the full CST, regardless of changedRange
+    const semanticDiags = computeSemanticDiagnostics(semanticCst as unknown as AnyCstNode, apiCache);
+    
+    // Filter semantic diagnostics by changedRange only if explicitly requested AND incremental was successful
+    if (changedRange && parseTokens === tokens) {
+      // Only filter if we didn't fall back to full parsing
+      const filteredSemanticDiags = semanticDiags.filter(diag => {
+        const line = diag.range.start.line;
+        return line >= changedRange.startLine && line <= changedRange.endLine;
+      });
+      diagnostics.push(...filteredSemanticDiags);
+    } else {
+      // Always include all semantic diagnostics for consistency
+      diagnostics.push(...semanticDiags);
+    }
   }
   const parseDiagnostics = parserInstance.errors
     .filter(e => {

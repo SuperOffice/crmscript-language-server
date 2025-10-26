@@ -16,14 +16,16 @@
  */
 
 import { TextDocument } from 'vscode-languageserver-textdocument';
-import { Position, CompletionList, CompletionItem } from 'vscode-languageserver/node';
+import { Position, CompletionList, CompletionItem, CompletionItemKind } from 'vscode-languageserver/node';
 import { CRMLexer } from '../../parser/tokens.js';
 import { parse } from '../../parser/parser.js';
 import { buildSymbolTable } from '../../semantic/scope-builder.js';
 import { SymbolTable } from '../../semantic/symbols.js';
 import { CompletionEntry } from '../entities/completion-entry.js';
 import { ApiReferenceCache } from '../entities/api-method.js';
+import { ApiCacheAdapter } from '../adapters/api-cache-adapter.js';
 import { AnyCstNode } from '../../semantic/semantic-diagnostics.js';
+import { resolveSymbol } from '../../semantic/symbol-resolver.js';
 import type { IToken } from 'chevrotain';
 
 /**
@@ -31,13 +33,15 @@ import type { IToken } from 'chevrotain';
  * 
  * @param document - The text document
  * @param position - The cursor position
- * @param apiCache - Optional API reference cache for API method completions
+ * @param apiCache - Optional API reference cache for API method completions (legacy)
+ * @param apiCacheAdapter - Optional API cache adapter for enhanced completions
  * @returns CompletionList with all applicable completions, or empty list on error
  */
 export function findCompletions(
   document: TextDocument,
   position: Position,
-  apiCache?: ApiReferenceCache
+  apiCache?: ApiReferenceCache,
+  apiCacheAdapter?: ApiCacheAdapter
 ): CompletionList {
   try {
     const code = document.getText();
@@ -197,6 +201,22 @@ export function findCompletions(
       addApiCompletions(items, apiCache, context.prefix);
     }
     
+    // Add global API methods (Void methods) and type member methods
+    if (apiCacheAdapter) {
+      if (context.filterToMembers && context.memberAccessPrefix) {
+        // Add API methods for specific type (member access)
+        addTypeMemberCompletions(items, apiCacheAdapter, context.memberAccessPrefix, symbolTable, cursorOffset);
+      } else if (context.includeApi) {
+        // Add global API methods (Void methods)
+        addGlobalApiMethodCompletions(items, apiCacheAdapter, context.prefix);
+      }
+    }
+
+    // Add struct member completions from symbol table (independent of API cache)
+    if (context.filterToMembers && context.memberAccessPrefix) {
+      addStructMemberCompletions(items, symbolTable, context.memberAccessPrefix);
+    }
+    
     // Mark as incomplete if we have a very large number of items
     const isIncomplete = items.length > 1000;
     
@@ -268,9 +288,10 @@ function detectCompletionContext(
     if (prefixLen > 0 && offset <= tokenBeforeCursor.endOffset + 1) {
       const safeLen = Math.min(prefixLen, tokenBeforeCursor.image.length);
       context.prefix = tokenBeforeCursor.image.substring(0, safeLen);
-      // When the user is typing an identifier prefix, do not suggest keywords or API methods
+      // When the user is typing an identifier prefix, reduce keywords but keep API methods 
+      // for global function completion (like decode, print, etc.)
       context.includeKeywords = false;
-      context.includeApi = false;
+      context.includeApi = true; // Keep API methods for global function completion
     }
   }
   
@@ -285,15 +306,25 @@ function detectCompletionContext(
   
   // Check if we're after dot operator (member access)
   if (tokenBeforeCursor.tokenType.name === 'Dot') {
-    // Find the identifier before the dot
-    const identifierBeforeDot = findTokenBeforeToken(tokens, tokenBeforeCursor);
-    if (identifierBeforeDot && identifierBeforeDot.tokenType.name === 'Identifier') {
-      context.includeSymbols = false; // Only members, not general symbols
-      context.includeKeywords = false;
-      context.includeApi = false;
-      context.filterToMembers = true;
-      context.memberAccessPrefix = identifierBeforeDot.image;
-      return context;
+    // Find the identifier or literal before the dot
+    const tokenBeforeDot = findTokenBeforeToken(tokens, tokenBeforeCursor);
+    if (tokenBeforeDot) {
+      if (tokenBeforeDot.tokenType.name === 'Identifier') {
+        context.includeSymbols = false; // Only members, not general symbols
+        context.includeKeywords = false;
+        context.includeApi = false;
+        context.filterToMembers = true;
+        context.memberAccessPrefix = tokenBeforeDot.image;
+        return context;
+      } else if (tokenBeforeDot.tokenType.name === 'StringLiteral') {
+        // String literal member access (e.g., "hello".getLength())
+        context.includeSymbols = false; // Only members, not general symbols
+        context.includeKeywords = false;
+        context.includeApi = false;
+        context.filterToMembers = true;
+        context.memberAccessPrefix = 'String'; // Treat as String type
+        return context;
+      }
     }
   }
   
@@ -570,11 +601,19 @@ function formatApiMethodSignature(method: any): string {
 function findTokenBeforePosition(tokens: IToken[], offset: number): IToken | null {
   let beforeToken: IToken | null = null;
 
+  // First pass: look for exact start position matches (highest priority)
+  for (const token of tokens) {
+    if (token.startOffset === offset) {
+      return token;
+    }
+  }
+
+  // Second pass: look for tokens the cursor is inside
   for (const token of tokens) {
     if (token.startOffset === undefined || token.endOffset === undefined) continue;
 
     // If cursor is inside this token (including right after last char), return it
-    if (token.startOffset <= offset && offset <= token.endOffset + 1) {
+    if (token.startOffset < offset && offset <= token.endOffset + 1) {
       return token;
     }
 
@@ -629,4 +668,272 @@ function positionToOffset(position: Position, sourceCode: string): number {
   
   offset += position.character;
   return offset;
+}
+
+/**
+ * Adds global API method completions (methods from the global/Void namespace).
+ * These are methods that can be called without a receiver object.
+ * 
+ * @param items - Array to append completions to
+ * @param apiCacheAdapter - The API cache adapter
+ * @param prefix - Optional prefix to filter methods
+ */
+function addGlobalApiMethodCompletions(
+  items: CompletionItem[], 
+  apiCacheAdapter: ApiCacheAdapter, 
+  prefix?: string
+): void {
+  // Get global methods (from null namespace or 'methods' container)
+  const globalMethods = apiCacheAdapter.getMethodsInNamespace(null);
+  
+  // Also get methods from 'Void' namespace (these are global functions in CRMScript)
+  const voidMethods = apiCacheAdapter.getMethodsInNamespace('Void');
+  globalMethods.push(...voidMethods);
+  
+  // Also try to get methods from 'methods' container type
+  try {
+    const methodsContainerMembers = apiCacheAdapter.getTypeMembers('methods');
+    for (const member of methodsContainerMembers) {
+      if (member.type === 'Method' || member.type === 'Property') {
+        // Convert to EntityApiMethod format
+        const globalMethod = {
+          name: member.name,
+          namespace: null,
+          parameters: apiCacheAdapter.getMember(member.uid)?.syntax?.content ? 
+            [] : [], // TODO: Parse parameters from syntax
+          returnType: member.syntax?.return || null,
+          description: member.summary || null,
+          example: member.example?.join('\n') || null,
+          deprecated: false,
+          source: 'api-reference.yaml',
+        };
+        globalMethods.push(globalMethod);
+      }
+    }
+  } catch (error) {
+    // Ignore if 'methods' container doesn't exist
+  }
+  
+  globalMethods.forEach((method) => {
+    if (prefix && !method.name.toLowerCase().startsWith(prefix.toLowerCase())) {
+      return;
+    }
+    
+    // Format signature for global method
+    const params = method.parameters || [];
+    const paramStr = params
+      .map((p) => `${p.name}: ${p.type}`)
+      .join(', ');
+    
+    const returnType = method.returnType || 'Void';
+    const signature = `${returnType} ${method.name}(${paramStr})`;
+    
+    const completion = CompletionEntry.createApiMethod(
+      method.name,
+      signature,
+      method.description || undefined,
+      'Global' // Show as global namespace
+    );
+    
+    // Store method ID in data for lazy resolution
+    completion.data = {
+      apiMethodId: method.name,
+      isGlobal: true,
+    };
+    
+    items.push(completion);
+  });
+}
+
+/**
+ * Adds API method completions for a specific type (member access completions).
+ * These are methods that can be called on instances of the type.
+ * 
+ * @param items - Array to append completions to
+ * @param apiCacheAdapter - The API cache adapter
+ * @param variableName - The name of the variable to get type for
+ * @param symbolTable - Symbol table for type resolution
+ * @param _cursorOffset - Current cursor offset for scope resolution (unused for now)
+ */
+function addTypeMemberCompletions(
+  items: CompletionItem[], 
+  apiCacheAdapter: ApiCacheAdapter, 
+  variableName: string,
+  symbolTable: SymbolTable,
+  _cursorOffset: number
+): void {
+  // eslint-disable-next-line no-console
+  console.debug('[addTypeMemberCompletions] called with variableName:', variableName);
+  
+  // First, try to resolve the variable to get its type
+  let typeName: string | undefined;
+  
+  try {
+    const symbol = resolveSymbol(symbolTable, variableName);
+    // eslint-disable-next-line no-console
+    console.debug('[addTypeMemberCompletions] resolved symbol:', symbol);
+    if (symbol && symbol.type) {
+      typeName = symbol.type;
+    }
+  } catch (error) {
+    // eslint-disable-next-line no-console
+    console.debug('[addTypeMemberCompletions] symbol resolution failed:', error);
+    // If resolution fails, assume the variable name itself is the type name
+    typeName = variableName;
+  }
+  
+  // If we couldn't determine the type, try the variable name as type name
+  if (!typeName) {
+    typeName = variableName;
+  }
+  
+  // Also try to manually check the symbol table's scopes for debugging
+  // eslint-disable-next-line no-console
+  console.debug('[addTypeMemberCompletions] manually checking symbol table for', variableName);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const scopes = (symbolTable as any).scopes as Map<number, any> | undefined;
+  if (scopes) {
+    for (const [scopeId, scope] of scopes.entries()) {
+      if (scope.symbols.has(variableName)) {
+        const manualSymbol = scope.symbols.get(variableName);
+        // eslint-disable-next-line no-console
+        console.debug('[addTypeMemberCompletions] found symbol manually in scope', scopeId, ':', manualSymbol);
+        if (manualSymbol && manualSymbol.type) {
+          typeName = manualSymbol.type;
+          // eslint-disable-next-line no-console
+          console.debug('[addTypeMemberCompletions] overriding typeName from manual search:', typeName);
+        }
+        break;
+      }
+    }
+  }
+  
+  // eslint-disable-next-line no-console
+  console.debug('[addTypeMemberCompletions] using typeName:', typeName);
+  
+  // Ensure typeName is defined before calling getTypeMembers
+  if (!typeName) {
+    // eslint-disable-next-line no-console
+    console.debug('[addTypeMemberCompletions] no typeName determined, cannot get members');
+    return;
+  }
+  
+  // Get the type's members
+  const typeMembers = apiCacheAdapter.getTypeMembers(typeName);
+  // eslint-disable-next-line no-console
+  console.debug('[addTypeMemberCompletions] typeMembers count:', typeMembers.length);
+  
+  typeMembers.forEach((member) => {
+    if (member.type === 'Method' || member.type === 'Property') {
+      // Parse parameters from syntax if available
+      const parameters: { name: string; type: string }[] = [];
+      if (member.syntax?.content) {
+        // Basic parameter parsing - could be enhanced
+        try {
+          const paramMatch = member.syntax.content.match(/\(([^)]*)\)/);
+          if (paramMatch && paramMatch[1]) {
+            const paramStr = paramMatch[1].trim();
+            if (paramStr) {
+              const params = paramStr.split(',');
+              for (const param of params) {
+                const cleanParam = param.trim();
+                if (cleanParam) {
+                  const parts = cleanParam.split(/\s+/);
+                  if (parts.length >= 2) {
+                    parameters.push({
+                      name: parts[parts.length - 1],
+                      type: parts.slice(0, -1).join(' ')
+                    });
+                  }
+                }
+              }
+            }
+          }
+        } catch (error) {
+          // Ignore parsing errors
+        }
+      }
+      
+      // Format signature for type method
+      const paramStr = parameters
+        .map((p) => `${p.name}: ${p.type}`)
+        .join(', ');
+      
+      const returnType = member.syntax?.return || 'Void';
+      const signature = `${returnType} ${member.name}(${paramStr})`;
+      
+      const completion = CompletionEntry.createApiMethod(
+        member.name,
+        signature,
+        member.summary || undefined
+        // Don't pass typeName as namespace for member access - user expects just method names
+      );
+      
+      // Store member ID in data for lazy resolution
+      completion.data = {
+        apiMemberId: member.uid,
+        typeName: typeName,
+      };
+      
+      items.push(completion);
+    }
+  });
+}
+
+/**
+ * Adds struct member completions from the symbol table for member access.
+ * 
+ * @param items - Array to append completions to
+ * @param symbolTable - Symbol table containing struct member symbols
+ * @param variableName - Name of the variable for member access (e.g., "c" in "c.")
+ */
+function addStructMemberCompletions(
+  items: CompletionItem[],
+  symbolTable: SymbolTable,
+  variableName: string
+): void {
+  // Find the variable in the symbol table manually
+  let typeName: string | undefined;
+  
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const allScopes = (symbolTable as any).scopes as Map<number, any> | undefined;
+  if (allScopes) {
+    // Search all scopes for the variable
+    for (const [, scope] of allScopes.entries()) {
+      if (scope.symbols.has(variableName)) {
+        const symbol = scope.symbols.get(variableName);
+        if (symbol && symbol.type) {
+          typeName = symbol.type;
+          break;
+        }
+      }
+    }
+  }
+
+  if (!typeName) {
+    return;
+  }
+  
+  // Find all struct members in the symbol table that belong to this struct type
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const structScopes = (symbolTable as any).scopes as Map<number, any> | undefined;
+  if (structScopes) {
+    for (const [, scope] of structScopes.entries()) {
+      for (const [symbolName, symbol] of scope.symbols.entries()) {
+        if (symbol.kind === 'structMember' && symbol.parentStruct === typeName) {
+          // Create completion item for struct member that belongs to this specific struct
+          const completion: CompletionItem = {
+            label: symbolName,
+            kind: CompletionItemKind.Property,
+            detail: `${symbol.type} ${symbolName}`,
+            documentation: `Struct member: ${symbol.type} ${symbolName}`,
+            sortText: `0-${symbolName}`, // High priority for struct members
+            insertText: symbolName
+          };
+          
+          items.push(completion);
+        }
+      }
+    }
+  }
 }

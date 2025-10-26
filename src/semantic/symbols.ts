@@ -16,6 +16,8 @@ export interface SymbolInfo {
   // Byte offsets in source for declaration (used by completion visibility)
   declarationStart?: number;
   declarationEnd?: number;
+  // For struct members, track which struct they belong to
+  parentStruct?: string;
 }
 
 export class Scope {

@@ -5,14 +5,8 @@ String formatName(String first, String last) {
   return first + " " + last;
 }
 
-// Define another function
-Integer calculateAge(Integer birthYear) {
-  Integer currentYear = 2024;
-  return currentYear - birthYear;
-}
-
 /*
- name: Employee
+name: Employee
 */
 struct Employee {
   // This is the name of the employee
@@ -23,16 +17,29 @@ struct Employee {
   String department;
 };
 
-// Usage - use F12 on these identifiers to jump to definitions
+// Define another function
+Integer calculateAge(Integer birthYear) {
+  Integer currentYear = 2024;
+  return currentYear - birthYear;
+}
+
+Map m = getCgiVariables();
+
 String fullName = formatName("John", "Doe");
+Integer a = fullName.toInteger();
 Integer age = calculateAge(1990);
+
+DateTime dt;
+// why is this failing?
+
+dt = dt.addMonth(4);
 
 Employee emp;
 emp.name = fullName;
 emp.age = age;
 emp.department = "Engineering";
 
-// Use F12 on 'formatName' above to jump to line 4
-// Use F12 on 'calculateAge' above to jump to line 9
-// Use F12 on 'Employee' above to jump to line 15
-// Use F12 on 'emp.name' to jump to line 16
+NSAppointmentEntity ae;
+NSAppointmentAgent aa;
+NSRecurrenceInfo ri = aa.CalculateDays(ae);
+

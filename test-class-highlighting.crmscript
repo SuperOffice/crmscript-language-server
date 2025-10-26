@@ -1,0 +1,22 @@
+// Test file for class type highlighting
+// Classes from API should now highlight like structs
+
+Array myArray;              // Class type - should highlight like struct
+Bool isEnabled = true;      // Class type - should highlight like struct  
+String message = "test";    // Class type - should highlight like struct
+Vector items;               // Class type - should highlight like struct
+Map configuration;          // Class type - should highlight like struct
+
+// Custom struct for comparison
+struct CustomData {         // Should highlight as struct (existing behavior)
+  Integer value;
+  String label;
+};
+
+CustomData data;            // Should highlight as struct (existing behavior)
+
+// Function using class types
+void processData(Array input, Map settings) {
+  String result = input.toString();
+  Bool success = settings.exists("enabled");
+}

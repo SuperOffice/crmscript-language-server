@@ -28,8 +28,8 @@ function getCompletions(code: string, line: number, character: number): Completi
   const document = TextDocument.create('file:///test.crmscript', 'crmscript', 1, code);
   const position = Position.create(line, character);
   
-  // Call the actual handler (without API cache for now)
-  return findCompletions(document, position, undefined);
+  // Call the actual handler (pass undefined for both apiCache parameters)
+  return findCompletions(document, position, undefined, undefined);
 }
 
 /**
@@ -522,6 +522,36 @@ void myFunction() {
       if (completions.items.length >= 1000) {
         expect(completions.isIncomplete).toBe(true);
       }
+    });
+  });
+
+  describe('API method completion (T183)', () => {
+    it('should have baseline functionality without API cache', () => {
+      const code = `void test() {
+  print
+}`;
+
+      // Trigger completion after "print" to see if basic keywords work
+      const completions = getCompletions(code, 1, 7);
+      
+      // This test just checks that completion doesn't crash
+      // Even if no items are returned, the structure should be valid
+      expect(Array.isArray(completions.items)).toBe(true);
+      expect(typeof completions.isIncomplete).toBe('boolean');
+    });
+
+    it('should handle member access patterns', () => {
+      const code = `void test() {
+  String s = "hello";
+  s.
+}`;
+
+      // Trigger completion after "s." to test member access
+      const completions = getCompletions(code, 2, 3);
+      
+      // Should have basic completions even without API cache
+      expect(completions.items).toBeDefined();
+      expect(Array.isArray(completions.items)).toBe(true);
     });
   });
 });

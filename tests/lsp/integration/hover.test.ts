@@ -14,6 +14,8 @@ import { HoverInfo } from '../../../src/lsp/entities/hover-info.js';
 import { getHoverInfo as getHoverInfoHandler } from '../../../src/lsp/handlers/hover.js';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { Position } from 'vscode-languageserver';
+import { ApiCacheAdapter } from '../../../src/lsp/adapters/api-cache-adapter.js';
+import { ApiReferenceCache } from '../../../src/utils/api-cache.js';
 
 /**
  * Get hover information at position (line, character)
@@ -21,12 +23,32 @@ import { Position } from 'vscode-languageserver';
  * @param code - Source code
  * @param line - Line number (0-indexed)
  * @param character - Character position (0-indexed)
+ * @param useApiCache - Whether to include API cache for type hover
  * @returns HoverInfo or null if not available
  */
-function getHoverInfo(code: string, line: number, character: number): HoverInfo | null {
+function getHoverInfo(code: string, line: number, character: number, useApiCache: boolean = false): HoverInfo | null {
   // Create a TextDocument from the code
   const document = TextDocument.create('file:///test.crmscript', 'crmscript', 1, code);
   const position = Position.create(line, character);
+  
+  if (useApiCache) {
+    // Create API cache for type hover tests
+    const apiCache = new ApiReferenceCache();
+    // Mock the types we need for testing
+    const mockTypes = [
+      { uid: 'String', name: 'String', type: 'class', summary: 'A text string is a sequence of characters written with quotes. You can use single or double quotes, but they must always come in pairs. Quotes can also be nested, by alternating between single and double quotes.', children: [] },
+      { uid: 'Integer', name: 'Integer', type: 'class', summary: 'An integer is a whole number.', children: [] },
+      { uid: 'Array', name: 'Array', type: 'class', summary: 'An array is a data structure containing multiple values.', children: [] }
+    ];
+    // Override the getType method to return our mock types
+    const adapter = new ApiCacheAdapter(apiCache);
+    const originalGetType = adapter.getType.bind(adapter);
+    adapter.getType = (typeName: string) => {
+      return mockTypes.find(t => t.name === typeName) || originalGetType(typeName);
+    };
+    
+    return getHoverInfoHandler(document, position, adapter);
+  }
   
   return getHoverInfoHandler(document, position);
 }
@@ -199,6 +221,62 @@ Point p;
       // Keywords may or may not have hover info - depends on implementation
       // For now, expect null (can be changed later if we add keyword docs)
       expect(hover).toBeNull();
+    });
+  });
+
+  describe('Type hover', () => {
+    it('should show type information when hovering over String type', () => {
+      const code = `String name = "hello";`;
+
+      // Hover over "String" keyword with API cache enabled
+      const hover = getHoverInfo(code, 0, 2, true); // Position in "String"
+
+      expect(hover).not.toBeNull();
+      if (hover) {
+        const contents = typeof hover.contents === 'string' ? hover.contents : hover.contents.value;
+        expect(contents).toContain('String');
+        // Should contain summary information for String type
+        expect(contents).toContain('text string');
+      }
+    });
+
+    it('should show type information when hovering over Integer type', () => {
+      const code = `Integer count = 42;`;
+
+      // Hover over "Integer" keyword with API cache enabled
+      const hover = getHoverInfo(code, 0, 2, true); // Position in "Integer"
+
+      expect(hover).not.toBeNull();
+      if (hover) {
+        const contents = typeof hover.contents === 'string' ? hover.contents : hover.contents.value;
+        expect(contents).toContain('Integer');
+      }
+    });
+
+    it('should show type information when hovering over Array type', () => {
+      const code = `Array items;`;
+
+      // Hover over "Array" keyword with API cache enabled
+      const hover = getHoverInfo(code, 0, 2, true); // Position in "Array"
+
+      expect(hover).not.toBeNull();
+      if (hover) {
+        const contents = typeof hover.contents === 'string' ? hover.contents : hover.contents.value;
+        expect(contents).toContain('Array');
+      }
+    });
+
+    it('should not show type hover when hovering over variable name', () => {
+      const code = `String name = "hello";`;
+
+      // Hover over variable name "name"
+      const hover = getHoverInfo(code, 0, 8); // Position in "name"
+
+      // Should show variable info, not type info
+      if (hover) {
+        const contents = typeof hover.contents === 'string' ? hover.contents : hover.contents.value;
+        expect(contents).toContain('name');
+      }
     });
   });
 

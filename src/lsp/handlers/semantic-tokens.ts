@@ -27,15 +27,17 @@ import { parse } from '../../parser/parser.js';
 import { buildSymbolTable } from '../../semantic/scope-builder.js';
 import { SemanticTokenEncoder, SemanticTokenType, SemanticTokenModifier, TokenInfo } from '../entities/semantic-token.js';
 import { AnyCstNode } from '../../semantic/semantic-diagnostics.js';
+import { ApiCacheAdapter } from '../adapters/api-cache-adapter.js';
 import type { IToken } from 'chevrotain';
 
 /**
  * Generates semantic tokens for the entire document.
  * 
  * @param document - The text document to analyze
+ * @param apiCache - Optional API cache for class type detection
  * @returns SemanticTokens with delta-encoded token data
  */
-export function getSemanticTokens(document: TextDocument): SemanticTokens {
+export function getSemanticTokens(document: TextDocument, apiCache?: ApiCacheAdapter): SemanticTokens {
   try {
     const code = document.getText();
     
@@ -69,7 +71,7 @@ export function getSemanticTokens(document: TextDocument): SemanticTokens {
     
     for (let i = 0; i < allTokensIncludingComments.length; i++) {
       const token = allTokensIncludingComments[i];
-      const classification = classifyToken(token, symbolTable, code, allTokensIncludingComments, i);
+      const classification = classifyToken(token, symbolTable, code, allTokensIncludingComments, i, apiCache);
       if (classification) {
         tokens.push(classification);
       }
@@ -91,6 +93,7 @@ export function getSemanticTokens(document: TextDocument): SemanticTokens {
  * @param sourceCode - The full source code
  * @param allTokens - All tokens in the document (for context)
  * @param currentIndex - Current token index in allTokens array
+ * @param apiCache - Optional API cache for class type detection
  * @returns TokenInfo with classification, or null to skip token
  */
 function classifyToken(
@@ -99,7 +102,8 @@ function classifyToken(
   symbolTable: any,
   _sourceCode: string,
   allTokens: IToken[],
-  currentIndex: number
+  currentIndex: number,
+  apiCache?: ApiCacheAdapter
 ): TokenInfo | null {
   const tokenTypeName = token.tokenType.name;
   
@@ -119,6 +123,10 @@ function classifyToken(
   // Type identifiers (Integer, String, Bool, etc. are identifiers, not keywords in lexer)
   else if (tokenTypeName === 'Identifier' && isTypeKeyword(token.image)) {
     semanticType = SemanticTokenType.Keyword;
+  }
+  // Class types from API cache should be highlighted as structs (check before type keywords)
+  else if (tokenTypeName === 'Identifier' && apiCache && isClassType(token.image, apiCache)) {
+    semanticType = SemanticTokenType.Struct;
   }
   // Numbers
   else if (tokenTypeName === 'NumberLiteral' || tokenTypeName === 'IntegerLiteral' || tokenTypeName === 'FloatLiteral') {
@@ -395,4 +403,18 @@ function isOperator(tokenTypeName: string): boolean {
   ]);
   
   return operators.has(tokenTypeName);
+}
+
+/**
+ * Checks if an identifier is a class type from the API cache.
+ * 
+ * Classes should be highlighted the same as structs.
+ * 
+ * @param image - The identifier text
+ * @param apiCache - The API cache adapter
+ * @returns True if identifier is a class type
+ */
+function isClassType(image: string, apiCache: ApiCacheAdapter): boolean {
+  const apiType = apiCache.getType(image);
+  return apiType?.type === 'Class';
 }

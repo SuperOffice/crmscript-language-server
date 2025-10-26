@@ -1,0 +1,14 @@
+struct Contact {
+  String name;
+  String email;
+  Integer phone;
+};
+
+Contact testStructCompletion() {
+
+  Contact c;
+  c.name = "";
+  c.email = ""; 
+  return c;
+
+}

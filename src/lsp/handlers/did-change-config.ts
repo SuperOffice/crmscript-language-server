@@ -49,7 +49,8 @@ export function createDidChangeConfigurationHandler(
         if (success) {
           logger.info('API reference loaded', {
             operation: 'apiCache',
-            methodCount: apiCache.methods.size,
+            typeCount: apiCache.types.size,
+            memberCount: apiCache.members.size,
           });
         } else {
           logger.error('API reference load failed', {

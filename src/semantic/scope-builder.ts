@@ -8,6 +8,8 @@ import { Range, Position } from 'vscode-languageserver/node';
 export function buildSymbolTable(cst: AnyCstNode, sourceCode?: string): SymbolTable {
   const table = new SymbolTable();
   const functionStack: string[] = [];
+  let insideStructDefinition = false; // Track when we're processing struct members
+  let currentStructName: string | undefined; // Track which struct we're currently defining
 
   /**
    * Convert token offset to Position
@@ -415,23 +417,38 @@ export function buildSymbolTable(cst: AnyCstNode, sourceCode?: string): SymbolTa
               }
             }
           } else if (node.name === 'foreachStmt' || node.name === 'foreach') {
-            // In 'foreach', the token order is: type Identifier 'in' Identifier
-            // and the second Identifier is the loop variable
-            const idTokens = node.children?.Identifier as IToken[] | undefined;
-            if (Array.isArray(idTokens) && idTokens.length >= 2) {
-              const typeTok = idTokens[0];
-              const varTok = idTokens[1];
-              const typeName = typeTok.image;
-              const result = table.define(varTok.image, 'variable', typeName);
+            // For foreach, extract headerTokens from the full token stream
+            // The tokens should be: Contact c in contacts
+            
+            // Find lparen and rparen to extract header tokens
+            const allTokens = tokens;
+            const lparenIdx = allTokens.findIndex(t => (t.tokenType as { name?: string }).name === 'LParen');
+            const rparenIdx = allTokens.findIndex(t => (t.tokenType as { name?: string }).name === 'RParen');
+            
+            if (lparenIdx >= 0 && rparenIdx > lparenIdx) {
+              const headerTokens = allTokens.slice(lparenIdx + 1, rparenIdx);
               // eslint-disable-next-line no-console
-              console.debug('[buildSymbolTable] defined foreach var', varTok.image, 'in scope', table.getCurrentScopeId());
-              if (result.info) {
-                const range = tokenToRange(varTok);
-                result.info.range = range;
-                result.info.selectionRange = range;
-                if (varTok.startOffset !== undefined && varTok.endOffset !== undefined) {
-                  result.info.declarationStart = varTok.startOffset;
-                  result.info.declarationEnd = varTok.endOffset;
+              console.debug('[buildSymbolTable] foreach headerTokens', headerTokens.map(t => `${(t.tokenType as { name?: string }).name}(${t.image})`));
+              
+              // Look for pattern: Identifier (type) Identifier (variable) 'in' Identifier (collection)
+              const identifiers = headerTokens.filter(t => (t.tokenType as { name?: string }).name === 'Identifier');
+              if (identifiers.length >= 2) {
+                const typeTok = identifiers[0];   // Contact
+                const varTok = identifiers[1];    // c
+                // identifiers[2] would be 'contacts' (the collection)
+                
+                const typeName = typeTok.image;
+                const result = table.define(varTok.image, 'variable', typeName);
+                // eslint-disable-next-line no-console
+                console.debug('[buildSymbolTable] defined foreach var', varTok.image, 'type', typeName, 'in scope', table.getCurrentScopeId());
+                if (result.info) {
+                  const range = tokenToRange(varTok);
+                  result.info.range = range;
+                  result.info.selectionRange = range;
+                  if (varTok.startOffset !== undefined && varTok.endOffset !== undefined) {
+                    result.info.declarationStart = varTok.startOffset;
+                    result.info.declarationEnd = varTok.endOffset;
+                  }
                 }
               }
             }
@@ -463,7 +480,7 @@ export function buildSymbolTable(cst: AnyCstNode, sourceCode?: string): SymbolTa
       }
     }
 
-    if (node.name === 'variableDeclaration') {
+    if (node.name === 'variableDeclaration' && !insideStructDefinition) {
       const idTokens = node.children?.Identifier;
       if (Array.isArray(idTokens) && idTokens[0]) {
         const tok = idTokens[0] as IToken;
@@ -488,6 +505,9 @@ export function buildSymbolTable(cst: AnyCstNode, sourceCode?: string): SymbolTa
     if (node.name === 'structDefinition') {
       const structNameToken = node.children?.Identifier?.[0] as IToken | undefined;
       if (structNameToken) {
+        currentStructName = structNameToken.image;
+        insideStructDefinition = true;
+        
         const result = table.define(structNameToken.image, 'struct');
         
         // Add range information
@@ -499,8 +519,42 @@ export function buildSymbolTable(cst: AnyCstNode, sourceCode?: string): SymbolTa
       }
     }
 
+    if (node.name === 'variableDeclaration') {      
+      if (insideStructDefinition && currentStructName) {
+        // This is a struct member declaration
+        const typeTokens = node.children?.type as AnyCstNode[] | undefined;
+        const idTokens = node.children?.Identifier as IToken[] | undefined;
+        
+        if (Array.isArray(idTokens) && idTokens.length > 0 && typeTokens && typeTokens.length > 0) {
+          const memberToken = idTokens[0];
+          const typeNode = typeTokens[0];
+          const typeName = (typeNode.children?.Identifier?.[0] as IToken)?.image || 'Unknown';
+          
+          const result = table.define(memberToken.image, 'structMember', typeName);
+          if (result.info) {
+            // Set the parent struct so we can filter members by struct type
+            result.info.parentStruct = currentStructName;
+            
+            const range = tokenToRange(memberToken);
+            result.info.range = range;
+            result.info.selectionRange = range;
+            if (memberToken.startOffset !== undefined && memberToken.endOffset !== undefined) {
+              result.info.declarationStart = memberToken.startOffset;
+              result.info.declarationEnd = memberToken.endOffset;
+            }
+          }
+        }
+      }
+    }
+
     for (const k of Object.keys(node.children)) {
       for (const ch of node.children[k]) walk(ch as AnyCstNode);
+    }
+
+    // Reset struct tracking when exiting struct definition
+    if (node.name === 'structDefinition') {
+      insideStructDefinition = false;
+      currentStructName = undefined;
     }
 
     if (node.name === 'functionDefinition') {

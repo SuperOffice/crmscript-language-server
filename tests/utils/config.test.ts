@@ -86,7 +86,7 @@ describe('Config Validation', () => {
 
   describe('defaultConfig', () => {
     it('should have expected default values', () => {
-      expect(defaultConfig.apiYamlPath).toBe('');
+      expect(defaultConfig.apiYamlPath).toBe('assets/api-reference.yaml');
       expect(defaultConfig.diagnosticsEnabled).toBe(true);
       expect(defaultConfig.loggingLevel).toBe('info');
       expect(defaultConfig.maxOpenDocuments).toBe(100);

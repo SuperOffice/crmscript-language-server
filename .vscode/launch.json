@@ -51,6 +51,7 @@
         "Launch VS Code Extension",
         "Attach to Language Server"
       ],
+      "stopAll": true,
       "presentation": {
         "hidden": false,
         "group": "",

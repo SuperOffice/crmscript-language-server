@@ -21,6 +21,12 @@ export function validateStructMembers(cst: AnyCstNode, structMembers: Map<string
             if (idTok && idTok.image) {
               ops.push({ type: ops.length === 0 ? 'base' : 'prop', id: idTok.image, tok: idTok });
             }
+            
+            // Don't recurse into assignment values (right-hand side of assignments)
+            if (ch.children?.Assign) {
+              // This variableOrFunctionCall has an assignment, skip its returnable children
+              continue;
+            }
           }
           recurse(ch as AnyCstNode);
         }

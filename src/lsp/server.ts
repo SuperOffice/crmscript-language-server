@@ -247,8 +247,8 @@ export class CRMScriptLanguageServer {
         if (success) {
           logger.info('API reference loaded successfully', {
             operation: 'apiCache',
-            methodCount: this.apiCache.methods.size,
-            namespaceCount: this.apiCache.namespaces.size,
+            typeCount: this.apiCache.types.size,
+            memberCount: this.apiCache.members.size,
           });
         } else {
           logger.error('API reference load failed', {
@@ -330,7 +330,7 @@ export class CRMScriptLanguageServer {
     }
     
     // Pass API cache adapter to enable API method completions
-    const completionList = findCompletions(document, params.position, this.apiCacheAdapter);
+    const completionList = findCompletions(document, params.position, undefined, this.apiCacheAdapter);
     return completionList.items;
   }
 
@@ -390,7 +390,7 @@ export class CRMScriptLanguageServer {
     if (!document) {
       return { data: [] };
     }
-    return getSemanticTokens(document);
+    return getSemanticTokens(document, this.apiCacheAdapter);
   }
 
   /**
